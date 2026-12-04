@@ -13,8 +13,8 @@ function surface_positions(v::VizData, k::Int, scale::Real; mode::Int = 0)
     return out
 end
 
-# band coordinate in [0, 2 NBANDS + 1): sequential fields use the first NBANDS colors, then one gray band
-# (yielded), diverging fields the last NBANDS; NaN = no value
+# band coordinate in [0, 2 NBANDS + 2): sequential fields use the first NBANDS colors, then one gray band
+# (yielded), diverging fields the next NBANDS, and the last band (NAN_BAND) marks points without a value
 function surface_colors(v::VizData, k::Int, fd::FieldDef, cmax::Real; mode::Int = 0)
     out = Vector{Float32}(undef, length(v.sv_pv))
     if mode > 0
@@ -31,7 +31,7 @@ function surface_colors(v::VizData, k::Int, fd::FieldDef, cmax::Real; mode::Int 
         key = v.sv_side[i] > 0 ? fd.top : fd.bot
         q = v.stored[key][v.sv_pv[i], k]
         if q == QNAN
-            out[i] = NaN32
+            out[i] = NAN_BAND
         else
             r = v.range[key]
             val = r[1] + q / 65534 * (r[2] - r[1])

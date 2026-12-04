@@ -26,6 +26,8 @@ export viewer_app, serve_viewer, export_viewer, render_image, nframes, nodal_dis
 const NBANDS = 12
 const QNAN = typemax(UInt16)                  # quantized "no value"
 const YIELD_GRAY = RGBf(0.62, 0.62, 0.62)     # values at or above the yield stress of the part
+const NAN_GRAY = RGBf(0.80, 0.80, 0.78)       # elements and nodes without a value (e.g. display-only parts)
+const NAN_BAND = 2NBANDS + 1.5f0              # band coordinate of NAN_GRAY in `band_colormap`
 const YIELD_TOL = 0.995                       # nodal averages of yielded elements sit just below fy
 
 include("palettes.jl")

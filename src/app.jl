@@ -212,7 +212,7 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
             let vmax = -Infinity, vmin = Infinity;
             for (let i = 0; i < nsv; i++) {
                 const t = D.sv_side[i] > 0, q = (t ? top : bot)[o + D.sv_pv[i]];
-                if (q === 65535) { col[i] = NaN; continue; }
+                if (q === 65535) { col[i] = 2 * NB + 1.5; continue; }
                 const r = t ? rt : rb, val = r[0] + q / 65534 * (r[1] - r[0]);
                 if (val > vmax) vmax = val; if (val < vmin) vmin = val;
                 col[i] = (f.yield && val >= D.yield_tol * D.pv_fy[D.sv_pv[i]]) ? NB + 0.5 : base + NB * Math.max(0, Math.min(1 - 1e-6, (val - lo) / (hi - lo)));

@@ -180,10 +180,12 @@ function arc_points(center, r, e1, e2, φ0, φ1; n::Int = 18, head::Bool = true,
 end
 
 """
-    Chart(title; xlabel = "", ylabel = "", curves = [], hlines = [], vlines = [], marker = nothing, legend = :rb)
+    Chart(title; xlabel = "", ylabel = "", curves = [], hlines = [], vlines = [], marker = nothing, legend = :rb, limits = nothing)
 
 A 2D chart next to the model: `curves` from [`curve`](@ref), reference lines from [`hline`](@ref)/[`vline`](@ref),
 and `marker = (x = ..., y = ...)` the point of the current frame (one value per frame of the analysis).
+`limits = (xmin, xmax, ymin, ymax)` fixes the axis ranges (e.g. to compare several pages at one scale); by default
+they follow the data.
 """
 struct Chart
     title::String
@@ -194,10 +196,13 @@ struct Chart
     vlines::Vector{NamedTuple}
     marker::Union{Nothing,NamedTuple{(:x, :y),Tuple{Vector{Float64},Vector{Float64}}}}
     legend::Symbol
+    limits::Union{Nothing,NTuple{4,Float64}}
 end
-Chart(title::AbstractString; xlabel = "", ylabel = "", curves = [], hlines = [], vlines = [], marker = nothing, legend::Symbol = :rb) =
+Chart(title::AbstractString; xlabel = "", ylabel = "", curves = [], hlines = [], vlines = [], marker = nothing, legend::Symbol = :rb,
+      limits = nothing) =
     Chart(String(title), String(xlabel), String(ylabel), collect(NamedTuple, curves), collect(NamedTuple, hlines), collect(NamedTuple, vlines),
-          marker === nothing ? nothing : (x = Float64.(collect(marker.x)), y = Float64.(collect(marker.y))), legend)
+          marker === nothing ? nothing : (x = Float64.(collect(marker.x)), y = Float64.(collect(marker.y))), legend,
+          limits === nothing ? nothing : NTuple{4,Float64}(Float64.(Tuple(limits))))
 "a chart curve; `color = nothing` uses the model color (blue)"
 curve(x, y; color = nothing, linestyle = :solid, linewidth = 2.2, label = nothing) =
     (; x = Float64.(collect(x)), y = Float64.(collect(y)), color, linestyle, linewidth, label)
@@ -407,7 +412,7 @@ function VizData(model::ShellModel, frames::AbstractVector{Frame}; fields, overl
         0 <= o.requires <= length(model.parts) || throw(ArgumentError("overlay $(o.name): requires out of range"))
     end
     thinc(c::Chart) = c.marker === nothing ? c :
-        (length(c.marker.x) == nf_all && length(c.marker.y) == nf_all) ? Chart(c.title, c.xlabel, c.ylabel, c.curves, c.hlines, c.vlines, (x = c.marker.x[kp], y = c.marker.y[kp]), c.legend) :
+        (length(c.marker.x) == nf_all && length(c.marker.y) == nf_all) ? Chart(c.title, c.xlabel, c.ylabel, c.curves, c.hlines, c.vlines, (x = c.marker.x[kp], y = c.marker.y[kp]), c.legend, c.limits) :
         throw(ArgumentError("chart \"$(c.title)\": marker needs one value per frame ($nf_all)"))
     for m in modes
         size(m.disp, 2) == nn || throw(ArgumentError("mode \"$(m.label)\": $nn nodes expected"))

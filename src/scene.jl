@@ -10,7 +10,7 @@ function draw_model!(ax, v::VizData, k::Int, fd::FieldDef; scale, cmax, palette 
                      parts::AbstractVector{Bool} = [p.visible for p in v.parts], edge_width = 0.6, feature_width = 1.6, ssao = false, mode::Int = 0)
     pos = surface_positions(v, k, scale; mode)
     faces = [GLTriangleFace(f...) for f in v.faces[_select(parts, v.face_part)]]
-    msh = mesh!(ax, pos, faces; color = surface_colors(v, k, fd, cmax; mode), colormap = band_colormap(palette), colorrange = (0, 2NBANDS + 1),
+    msh = mesh!(ax, pos, faces; color = surface_colors(v, k, fd, cmax; mode), colormap = band_colormap(palette), colorrange = (0, 2NBANDS + 2),
                 nan_color = RGBf(0.80, 0.80, 0.78), shading = true, backlight = 1.0f0, specular = 0.12f0, shininess = 24.0f0,
                 diffuse = 0.55f0, interpolate = false, ssao)
     ed = linesegments!(ax, segment_points(pos, v.edges[_select(parts, v.edge_part)]); color = RGBAf(0.05, 0.05, 0.05, 0.38), linewidth = edge_width,
@@ -101,6 +101,7 @@ function charts!(gl, v::VizData, k::Int)
         else
             push!(markers, scatter!(ax, [Point2f(c.marker.x[k], c.marker.y[k])]; color = SERIES, strokecolor = :white, strokewidth = 2, markersize = 13))
         end
+        c.limits === nothing || limits!(ax, c.limits...)
         labelled = any(x -> x.label !== nothing, c.curves) || any(x -> x.label !== nothing, c.hlines) || any(x -> x.label !== nothing, c.vlines)
         labelled && c.legend != :none && axislegend(ax; position = c.legend, framevisible = false, labelsize = 11, patchsize = (18, 10), rowgap = 0, padding = (4, 4, 2, 2))
     end
