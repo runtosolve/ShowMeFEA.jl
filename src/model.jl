@@ -103,8 +103,8 @@ end
     Overlay(name, kind, anchor, offset; color, linewidth = 3, marker = (0.3, 0.18), toggle = true, visible = true,
             requires = 0, notes = String[], in_modes = false)
 
-Line segments (`kind = :segments`, consecutive point pairs) or cylinder markers (`kind = :markers`) drawn with the
-model. Point `i` is at `x[anchor[i]] + scale * disp[anchor[i]] + offset[:, i, frame]` (`anchor[i] = 0`: the offset
+Line segments (`kind = :segments`, consecutive point pairs), cylinder markers (`kind = :markers`) or a filled, shaded
+surface (`kind = :triangles`, consecutive point triples, one color) drawn with the model. Point `i` is at `x[anchor[i]] + scale * disp[anchor[i]] + offset[:, i, frame]` (`anchor[i] = 0`: the offset
 alone, a fixed point), so loads follow the deformed model and arrow lengths can change per frame. `offset` is
 `3 × npts × nframes`, or `3 × npts` for the same geometry in every frame. `color` is one color or one per point
 (segments). `requires` is the index of a part that must be visible for the overlay to show, `notes` optional
@@ -127,11 +127,12 @@ struct Overlay
 end
 function Overlay(name::AbstractString, kind::Symbol, anchor, offset; color = RGBAf(0.75, 0.05, 0.55, 1), linewidth::Real = 3.0,
                  marker = (0.3, 0.18), toggle::Bool = true, visible::Bool = true, requires::Int = 0, notes = String[], in_modes::Bool = false)
-    kind in (:segments, :markers) || throw(ArgumentError("kind must be :segments or :markers"))
+    kind in (:segments, :markers, :triangles) || throw(ArgumentError("kind must be :segments, :markers or :triangles"))
     a = Int32.(collect(anchor)); np = length(a)
     off = ndims(offset) == 2 ? reshape(Float32.(offset), 3, np, 1) : Array{Float32,3}(Float32.(offset))
     size(off, 1) == 3 && size(off, 2) == np || throw(ArgumentError("offset must be 3 × npts (× nframes)"))
     kind == :segments && isodd(np) && throw(ArgumentError("segments need an even number of points"))
+    kind == :triangles && np % 3 != 0 && throw(ArgumentError("triangles need a multiple of three points"))
     cols = color isa AbstractVector ? RGBAf.(to_color.(color)) : [RGBAf(to_color(color))]
     length(cols) in (1, np) || throw(ArgumentError("one color, or one per point"))
     return Overlay(String(name), kind, a, off, cols, Float64(linewidth), (Float64(marker[1]), Float64(marker[2])), toggle, visible, requires,
@@ -183,7 +184,11 @@ end
     Chart(title; xlabel = "", ylabel = "", curves = [], hlines = [], vlines = [], marker = nothing, legend = :rb, limits = nothing)
 
 A 2D chart next to the model: `curves` from [`curve`](@ref), reference lines from [`hline`](@ref)/[`vline`](@ref),
-and `marker = (x = ..., y = ...)` the point of the current frame (one value per frame of the analysis).
+and `marker = (x = ..., y = ...)` the point of the current frame (one value per frame of the analysis; matrices
+with one row per point and one column per frame move several points, e.g. one in each cell of small multiples).
+`picks = [(x0, x1, y0, y1, node, label), ...]` makes regions of the chart clickable: a click highlights the region and
+marks the model node `node` in the 3D view (e.g. the fastener of a cell of small multiples); a second click clears it.
+`height` is the height of the chart relative to the other charts of the column.
 `limits = (xmin, xmax, ymin, ymax)` fixes the axis ranges (e.g. to compare several pages at one scale); by default
 they follow the data.
 """
@@ -194,18 +199,27 @@ struct Chart
     curves::Vector{NamedTuple}
     hlines::Vector{NamedTuple}
     vlines::Vector{NamedTuple}
-    marker::Union{Nothing,NamedTuple{(:x, :y),Tuple{Vector{Float64},Vector{Float64}}}}
+    marker::Union{Nothing,NamedTuple{(:x, :y),Tuple{Matrix{Float64},Matrix{Float64}}}}   # points × frames
     legend::Symbol
     limits::Union{Nothing,NTuple{4,Float64}}
+    axes::Bool                       # false: no ticks, grid or spines (for small multiples drawn in one chart)
+    texts::Vector{NamedTuple}        # annotations (x, y, text, size, align)
+    picks::Vector{NamedTuple}        # clickable regions (x0, x1, y0, y1, node, label)
+    height::Float64                  # height of the chart relative to the others in the column
 end
 Chart(title::AbstractString; xlabel = "", ylabel = "", curves = [], hlines = [], vlines = [], marker = nothing, legend::Symbol = :rb,
-      limits = nothing) =
+      limits = nothing, axes::Bool = true, texts = [], picks = [], height::Real = 1) =
     Chart(String(title), String(xlabel), String(ylabel), collect(NamedTuple, curves), collect(NamedTuple, hlines), collect(NamedTuple, vlines),
-          marker === nothing ? nothing : (x = Float64.(collect(marker.x)), y = Float64.(collect(marker.y))), legend,
-          limits === nothing ? nothing : NTuple{4,Float64}(Float64.(Tuple(limits))))
-"a chart curve; `color = nothing` uses the model color (blue)"
-curve(x, y; color = nothing, linestyle = :solid, linewidth = 2.2, label = nothing) =
-    (; x = Float64.(collect(x)), y = Float64.(collect(y)), color, linestyle, linewidth, label)
+          marker === nothing ? nothing : (x = _marker_matrix(marker.x), y = _marker_matrix(marker.y)), legend,
+          limits === nothing ? nothing : NTuple{4,Float64}(Float64.(Tuple(limits))), axes, collect(NamedTuple, texts),
+          NamedTuple[(x0 = Float64(p[1]), x1 = Float64(p[2]), y0 = Float64(p[3]), y1 = Float64(p[4]), node = Int(p[5]), label = String(p[6])) for p in picks], Float64(height))
+"a chart annotation at (x, y)"
+chart_text(x, y, text; size = 10, align = (:left, :center)) = (; x = Float64(x), y = Float64(y), text = String(text), size = Float64(size), align)
+"marker coordinates as points × frames: a vector is one point per frame, a matrix several points (one row each)"
+_marker_matrix(x) = x isa AbstractMatrix ? Matrix{Float64}(x) : reshape(Float64.(collect(x)), 1, :)
+"a chart curve; `color = nothing` uses the model color (blue). `stamp` (one per point: the frame of the analysis at which the point is reached)\nlets the page draw the curve as the frames advance (\"Trace curves\"); NaN points separate pieces."
+curve(x, y; color = nothing, linestyle = :solid, linewidth = 2.2, label = nothing, stamp = nothing) =
+    (; x = Float64.(collect(x)), y = Float64.(collect(y)), color, linestyle, linewidth, label, stamp = stamp === nothing ? nothing : Int.(collect(stamp)))
 hline(y; color = nothing, linestyle = :dash, linewidth = 1.6, label = nothing) = (; y = Float64(y), color, linestyle, linewidth, label)
 vline(x; color = nothing, linestyle = :dot, linewidth = 1.0, label = nothing) = (; x = Float64(x), color, linestyle, linewidth, label)
 
@@ -411,8 +425,10 @@ function VizData(model::ShellModel, frames::AbstractVector{Frame}; fields, overl
         all(a -> 0 <= a <= nn, o.anchor) || throw(ArgumentError("overlay $(o.name): anchor out of range"))
         0 <= o.requires <= length(model.parts) || throw(ArgumentError("overlay $(o.name): requires out of range"))
     end
-    thinc(c::Chart) = c.marker === nothing ? c :
-        (length(c.marker.x) == nf_all && length(c.marker.y) == nf_all) ? Chart(c.title, c.xlabel, c.ylabel, c.curves, c.hlines, c.vlines, (x = c.marker.x[kp], y = c.marker.y[kp]), c.legend, c.limits) :
+    # a curve's stamps become indices of the kept frames (the first kept frame at or after the frame of the point)
+    restamp(cv) = (haskey(cv, :stamp) && cv.stamp !== nothing) ? merge(cv, (; stamp = [min(searchsortedfirst(kp, t), length(kp)) for t in cv.stamp])) : cv
+    thinc(c::Chart) = c.marker === nothing ? Chart(c.title, c.xlabel, c.ylabel, NamedTuple[restamp(cv) for cv in c.curves], c.hlines, c.vlines, nothing, c.legend, c.limits, c.axes, c.texts, c.picks, c.height) :
+        (size(c.marker.x, 2) == nf_all && size(c.marker.y) == size(c.marker.x)) ? Chart(c.title, c.xlabel, c.ylabel, NamedTuple[restamp(cv) for cv in c.curves], c.hlines, c.vlines, (x = c.marker.x[:, kp], y = c.marker.y[:, kp]), c.legend, c.limits, c.axes, c.texts, c.picks, c.height) :
         throw(ArgumentError("chart \"$(c.title)\": marker needs one value per frame ($nf_all)"))
     for m in modes
         size(m.disp, 2) == nn || throw(ArgumentError("mode \"$(m.label)\": $nn nodes expected"))

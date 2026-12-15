@@ -63,8 +63,7 @@ The page accepts an initial state in the URL hash: `#frame=12&field=peeq&scale=5
 and `#persp=0` (near-orthographic projection).
 
 View controls: left-drag rotates about the vertical axis, right-drag pans, wheel zooms; Shift + drag or the Box zoom
-button zooms to a drawn box, double-click centres on a point; preset views, Fit/Reset, zoom and orbit buttons, a
-perspective toggle and a PNG export are in the second bar.
+button zooms to a drawn box, double-click centres on a point. The second bar offers Reset and Box zoom.
 """
 function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle::AbstractString = "", palette::Symbol = :abaqus,
                     size = (1420, 820), frame::Int = nframes(v), field::Symbol = v.fields[1].key, model_label::AbstractString = "Analysis (steps)",
@@ -77,15 +76,43 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
         ls = LScene(fig[1, 1]; show_axis = false, scenekw = (; lights = _lights(v.up), backgroundcolor = RGBf(0.96, 0.96, 0.95), clear = true))
         p = draw_model!(ls, v, frame, fd0; scale = v.default_scale, cmax = fd0.max, palette)
         set_camera!(ls, v)
-        markers = []
+        markers = []; chart_axes = Any[]; chart_hl = Any[]; traces = Any[]
         if !isempty(v.charts)
             gl = GridLayout(fig[1, 2])
-            markers = charts!(gl, v, frame)
+            markers = charts!(gl, v, frame; axes = chart_axes, highlights = chart_hl, traces)
+            any(c -> c.height != 1, v.charts) && foreach(i -> rowsize!(gl, i, Auto(v.charts[i].height)), eachindex(v.charts))
+            if length(v.charts) == 1            # a single chart keeps the height it has in a column of two
+                Box(gl[2, 1]; visible = false); rowsize!(gl, 1, Relative(0.5))
+            end
             colsize!(fig.layout, 2, Fixed(420))
         end
         mk = [m for m in markers if m !== nothing]
+        # picked node: a sphere in the 3D view, drawn over the model
+        haspicks = any(c -> !isempty(c.picks), v.charts)
+        Rhl = max(2.5f0 * maximum((Float32(o.marker[1]) for o in v.overlays if o.kind == :markers); init = 0.0f0), Float32(maximum(v.size)) / 300)
+        hl3 = meshscatter!(ls, [Point3f(v.x[1, :])]; marker = GeometryBasics.Sphere(Point3f(0), 1.0f0), markersize = Rhl, color = RGBf(1.0, 0.55, 0.0), shading = false, overdraw = true, visible = false)
+        hls = [h === nothing ? hl3 : h for h in chart_hl]       # one plot per chart (a placeholder where a chart has no regions)
+        try; Makie.update_state_before_display!(fig); catch; end
+        function pickdata(i, c)
+            isempty(c.picks) && return Dict("n" => 0)
+            ax = chart_axes[i]; vp = ax.scene.viewport[]; lim = ax.finallimits[]
+            return Dict("n" => length(c.picks), "vp" => Float64[vp.origin[1], vp.origin[2], vp.widths[1], vp.widths[2]],
+                        "lim" => Float64[lim.origin[1], lim.origin[1] + lim.widths[1], lim.origin[2], lim.origin[2] + lim.widths[2]],
+                        "box" => reduce(vcat, [[p.x0, p.x1, p.y0, p.y1] for p in c.picks]), "node" => Int32[p.node - 1 for p in c.picks], "label" => [p.label for p in c.picks])
+        end
         mk_chart = [i - 1 for (i, m) in enumerate(markers) if m !== nothing]
 
+        # load steps: frames whose labels are "step name | frame label" are grouped by the step name
+        step_names = String[]; step_range = Vector{Int}[]
+        for (i, l) in enumerate(v.labels)
+            nm = occursin(" | ", l) ? String(first(split(l, " | "))) : ""
+            if isempty(step_names) || step_names[end] != nm
+                push!(step_names, nm); push!(step_range, [i - 1, i - 1])
+            else
+                step_range[end][2] = i - 1
+            end
+        end
+        has_steps = length(step_names) > 1
         nn = Base.size(v.x, 1); npv = length(v.pv_node)
         data = Dict(
             "nn" => nn, "npv" => npv, "nf" => nframes(v), "nbands" => NBANDS, "yield_tol" => YIELD_TOL, "gray" => tohex(YIELD_GRAY),
@@ -101,13 +128,13 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
                               "bot" => String(f.bot), "auto" => f.max, "yield" => f.yield) for f in v.fields],
             "seq" => tohex.(sequential_bands(palette)), "div" => tohex.(diverging_bands(palette)),
             "default_scale" => v.default_scale, "frame0" => frame - 1, "field0" => String(field), "size" => v.size, "center" => v.center,
-            "up" => v.up == :y ? [0, 1, 0] : [0, 0, 1], "labels" => v.labels, "info" => v.info, "notes" => v.notes,
+            "steps" => has_steps ? step_range : Vector{Int}[], "up" => v.up == :y ? [0, 1, 0] : [0, 0, 1], "labels" => v.labels, "info" => v.info, "notes" => v.notes,
             "parts" => [Dict("name" => p.name, "toggle" => p.toggle, "visible" => p.visible) for p in v.parts],
             "overlays" => [Dict("name" => o.name, "kind" => String(o.kind), "npts" => npoints(o), "nfo" => Base.size(o.offset, 3),
                                 "anchor" => Int32.(o.anchor .- 1), "off" => vec(o.offset), "toggle" => o.toggle, "visible" => o.visible,
-                                "requires" => o.requires - 1, "notes" => o.notes, "in_modes" => o.in_modes) for o in v.overlays],
-            "charts" => [Dict("xs" => c.marker === nothing ? Float64[] : c.marker.x, "ys" => c.marker === nothing ? Float64[] : c.marker.y) for c in v.charts],
-            "mk_chart" => mk_chart,
+                                "requires" => o.requires - 1, "notes" => o.notes, "in_modes" => o.in_modes, "marker" => collect(o.marker)) for o in v.overlays],
+            "charts" => [Dict("np" => c.marker === nothing ? 0 : Base.size(c.marker.x, 1), "xs" => c.marker === nothing ? Float64[] : vec(c.marker.x), "ys" => c.marker === nothing ? Float64[] : vec(c.marker.y)) for c in v.charts],
+            "mk_chart" => mk_chart, "traces" => [Dict("x" => Float32.(t.curve.x), "y" => Float32.(t.curve.y), "stamp" => Int32.(t.curve.stamp .- 1)) for t in traces], "picks" => [pickdata(i, c) for (i, c) in enumerate(v.charts)],
             "nmodes" => length(v.modes), "modes" => [Dict("label" => m.label, "info" => m.info) for m in v.modes],
             "mode_disp" => (isempty(v.modes) ? Float32[] : reduce(vcat, [vec(m.disp) for m in v.modes])),
         )
@@ -115,13 +142,16 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
         sel = DOM.select([DOM.option(f.label; value = String(f.key)) for f in v.fields]...)
         model = DOM.select(DOM.option(model_label; value = "c"), [DOM.option(m.label; value = "m$k") for (k, m) in enumerate(v.modes)]...)
         slider = DOM.input(; type = "range", min = "0", max = string(nframes(v) - 1), step = "1", value = string(frame - 1))
+        stepsel = DOM.select(DOM.option("All steps"; value = "-1"), [DOM.option(nm; value = string(i - 1)) for (i, nm) in enumerate(step_names)]...)
         play = DOM.button("Play")
+        speed = DOM.select([DOM.option(l; value = val) for (l, val) in (("¼×", "0.25"), ("½×", "0.5"), ("1×", "1"), ("2×", "2"), ("4×", "4"), ("8×", "8"))]...; title = "Playback speed")
         steplab = DOM.span(""; style = "min-width: 70px; color: #0b0b0b;")
         scale = DOM.input(; type = "number", min = "0", step = "any", value = string(v.default_scale))
         cmax = DOM.input(; type = "number", min = "0", step = "any", value = string(fd0.max))
         auto = DOM.button("Auto")
         cb(lbl, checked) = (i = DOM.input(; type = "checkbox", (checked ? (; checked = true) : (;))...); (i, DOM.label(i, lbl)))
         c_ed, l_ed = cb("Mesh edges", true)
+        c_tr, l_tr = cb("Trace curves", false)
         c_gh, l_gh = cb("Undeformed outline", false)
         tcb(lbl, checked, cls, i) = (c = DOM.input(; type = "checkbox", class = cls, value = string(i), (checked ? (; checked = true) : (;))...); (c, DOM.label(c, lbl)))
         part_cb = [p.toggle ? tcb(p.name, p.visible, "smf-part", i) : (nothing, nothing) for (i, p) in enumerate(v.parts)]
@@ -135,16 +165,17 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
         b_up = vb("Tilt ▲", "view more from above"); b_dn = vb("Tilt ▼", "view more from below")
         c_pp, l_pp = cb("Perspective", true)
         b_png = vb("Save PNG", "save the figure as shown")
-        hint = DOM.div("Left-drag rotates, right-drag pans, wheel zooms. Shift + drag (or Box zoom) zooms to a box; double-click centres the view on a point; Esc cancels a box."; class = "hint")
+        hint = DOM.div("Left-drag rotates, right-drag pans, wheel zooms. Shift + drag (or Box zoom) zooms to a box; double-click centres the view on a point; Esc cancels a box."; class = "hint", style = "display:none")
 
         code = js"""
         (() => {
         const D = $(data);
-        const el = {sel: $(sel), model: $(model), slider: $(slider), play: $(play), steplab: $(steplab), scale: $(scale), cmax: $(cmax), auto: $(auto),
-                    ed: $(c_ed), gh: $(c_gh), legend: $(legend), info: $(info),
+        const el = {sel: $(sel), model: $(model), slider: $(slider), stepsel: $(stepsel), play: $(play), speed: $(speed), steplab: $(steplab), scale: $(scale), cmax: $(cmax), auto: $(auto),
+                    ed: $(c_ed), gh: $(c_gh), trace: $(c_tr), legend: $(legend), info: $(info),
                     reset: $(b_reset), fit: $(b_fit), iso: $(b_iso), px: $(b_px), mx: $(b_mx), py: $(b_py), my: $(b_my), pz: $(b_pz), mz: $(b_mz),
                     box: $(b_box), zi: $(b_zi), zo: $(b_zo), rl: $(b_rl), rr: $(b_rr), up: $(b_up), dn: $(b_dn), pp: $(c_pp), png: $(b_png)};
         const root = el.legend.closest('.smf') || document;
+        el.speed.value = '1';
         el.parts = D.parts.map(() => null); root.querySelectorAll('input.smf-part').forEach(c => el.parts[parseInt(c.value) - 1] = c);
         el.ovs = D.overlays.map(() => null); root.querySelectorAll('input.smf-ov').forEach(c => el.ovs[parseInt(c.value) - 1] = c);
         const fieldByKey = {}; D.fields.forEach(f => fieldByKey[f.key] = f);
@@ -224,6 +255,16 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
             for (let i = 0; i < idx.length; i++) { const a = 3 * idx[i]; out[3*i] = pos[a]; out[3*i+1] = pos[a+1]; out[3*i+2] = pos[a+2]; }
             return out;
         }
+        function flatNormals(p) {
+            const n = new Float32Array(p.length);
+            for (let t = 0; t + 8 < p.length; t += 9) {
+                const ax = p[t+3] - p[t], ay = p[t+4] - p[t+1], az = p[t+5] - p[t+2], bx = p[t+6] - p[t], by = p[t+7] - p[t+1], bz = p[t+8] - p[t+2];
+                let x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx; const l = Math.hypot(x, y, z) || 1;
+                x /= l; y /= l; z /= l;
+                for (let j = 0; j < 3; j++) { n[t + 3*j] = x; n[t + 3*j + 1] = y; n[t + 3*j + 2] = z; }
+            }
+            return n;
+        }
         function overlayPoints(ov, k, s) {
             const np = ov.npts, kk = ov.nfo === 1 ? 0 : k, o = k * D.nn * 3, out = new Float32Array(np * 3);
             for (let p = 0; p < np; p++) {
@@ -257,8 +298,8 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
             el.legend.innerHTML = h;
         }
 
-        const ovPlots = $(_jsarray(p.overlays)), mkPlots = $(_jsarray(mk));
-        Promise.all([$(p.mesh), $(p.edges), $(p.feature), $(p.ghost), ...ovPlots, ...mkPlots]).then((plots) => {
+        const ovPlots = $(_jsarray(p.overlays)), mkPlots = $(_jsarray(mk)), hlPlots = $(_jsarray(hls)), trPlots = $(_jsarray([t.plot for t in traces]));
+        Promise.all([$(p.mesh), $(p.edges), $(p.feature), $(p.ghost), ...ovPlots, ...mkPlots, $(hl3), ...hlPlots, ...trPlots]).then((plots) => {
             const po = (a) => a[0].plot_object || a[0];
             const mesh = po(plots[0]), edges = po(plots[1]), feature = po(plots[2]), ghost = po(plots[3]);
             const ovs = ovPlots.map((_, i) => po(plots[4 + i])), mks = mkPlots.map((_, i) => po(plots[4 + ovPlots.length + i]));
@@ -266,7 +307,24 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
                 const g = plot.mesh.geometry, key = names.find(n => (n in g.attributes) || (g.interleaved_attributes && n in g.interleaved_attributes));
                 if (key) plot.update([[key, arr]]); else console.warn('ShowMeFEA: none of', names, 'in', Object.keys(g.attributes));
             };
-            window.__smf = {el, D, mesh, edges, feature, ghost, ovs, mks};
+            const hl3 = po(plots[4 + ovPlots.length + mkPlots.length]), hl2 = hlPlots.map((_, i) => po(plots[5 + ovPlots.length + mkPlots.length + i]));
+            const trs = trPlots.map((_, i) => po(plots[5 + ovPlots.length + mkPlots.length + hlPlots.length + i]));
+            if (hash.has('trace')) el.trace.checked = hash.get('trace') !== '0';
+            let lastTrace = null;
+            // "Trace curves": the stamped curves are drawn up to the current frame
+            const traceTo = (k) => {
+                const key = el.trace.checked ? k : -1; if (key === lastTrace) return; lastTrace = key;
+                trs.forEach((tp, i) => { const T = D.traces[i], n = T.x.length, out = [];
+                    for (let j = 0; j + 1 < n; j++) { const a = T.x[j], b = T.x[j + 1];
+                        if (a !== a || b !== b) continue;
+                        if (key >= 0 && T.stamp[j + 1] > key) continue;
+                        out.push(T.x[j], T.y[j], b, T.y[j + 1]); }
+                    if (!out.length) out.push(NaN, NaN, NaN, NaN);
+                    try { tp.update([['positions_transformed_f32c', new Float32Array(out)]]); } catch (err) { console.warn('ShowMeFEA: trace', err); } });
+            };
+            let picked = null;                         // {c: chart, i: region}
+            if (hash.has('pick')) { const [c, i] = hash.get('pick').split(',').map(x => parseInt(x) - 1); if (D.picks[c] && i >= 0 && i < D.picks[c].n) picked = {c, i}; }
+            window.__smf = {el, D, mesh, edges, feature, ghost, ovs, mks, hl3, hl2};
 
             // ---- 3D view controls: replace WGLMakie's orbit controls with ones about the model's vertical axis ----
             const cam = (() => {
@@ -285,6 +343,15 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
                     camera.updateProjectionMatrix(); camera.updateWorldMatrix();
                     wcam.update_matrices(camera.matrixWorldInverse.elements, camera.projectionMatrix.elements, [w, h], camera.position.toArray());
                     if (wcam.original_light_direction) wcam.update_light_dir(wcam.original_light_direction);
+                    markerScale(dd);
+                };
+                // cylinder markers shrink with the view distance once zoomed in (constant size on screen), so they pinpoint a location
+                let mkK = 1;
+                const markerScale = (dd) => {
+                    const k = Math.max(0.06, Math.min(1, dd / (0.5 * D.size)));
+                    if (Math.abs(k - mkK) < 0.03 * mkK) return; mkK = k;
+                    D.overlays.forEach((ov, i) => { if (ov.kind !== 'markers') return; const [R, H] = ov.marker;
+                        try { if ('markersize' in ovs[i].mesh.material.uniforms) ovs[i].update([['markersize', [R * k, R * k, H * k]]]); } catch (err) { console.warn('ShowMeFEA: marker scale', err); } });
                 };
                 ctl.addEventListener('change', sync);
                 const FOV = 28, ORTHO_FOV = 1.5;
@@ -408,29 +475,65 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
                 ghost.update([['visible', el.gh.checked]]);
                 D.overlays.forEach((ov, i) => {
                     const pts = overlayPoints(ov, k, s), show = ovVisible(i, vis, m);
-                    if (ov.kind === 'markers') { setbuf(ovs[i], ['positions_transformed_f32c', 'offset'], pts); ovs[i].update([['visible', show]]); }
+                    if (ov.kind === 'triangles') { setbuf(ovs[i], ['positions_transformed_f32c', 'position'], pts); setbuf(ovs[i], ['normals', 'normal'], flatNormals(pts)); ovs[i].update([['visible', show]]); }
+                    else if (ov.kind === 'markers') { setbuf(ovs[i], ['positions_transformed_f32c', 'offset'], pts); ovs[i].update([['visible', show]]); }
                     else ovs[i].update([['positions_transformed_f32c', pts], ['visible', show]]);
                 });
+                traceTo(m ? D.nf - 1 : k);
+                // picked region of a chart: its outline, and a sphere on its node in the 3D view
+                try {
+                    const on = !!picked && !m;
+                    if (on) { const a = D.picks[picked.c].node[picked.i], o = k * D.nn * 3;
+                        setbuf(hl3, ['positions_transformed_f32c', 'offset'], new Float32Array([D.x[3*a] + s * D.disp[o + 3*a], D.x[3*a+1] + s * D.disp[o + 3*a+1], D.x[3*a+2] + s * D.disp[o + 3*a+2]])); }
+                    hl3.update([['visible', on]]);
+                    D.picks.forEach((P, c) => { if (!P.n) return; const here = on && picked.c === c;
+                        if (here) { const b = P.box, j = 4 * picked.i; setbuf(hl2[c], ['wgl_positions', 'positions_transformed_f32c'], new Float32Array([(b[j] + b[j+1]) / 2, (b[j+2] + b[j+3]) / 2])); }
+                        hl2[c].update([['visible', here]]); });
+                } catch (err) { console.warn('ShowMeFEA: pick highlight', err); }
                 mks.forEach((mk, i) => { const c = D.charts[D.mk_chart[i]];
-                    setbuf(mk, ['wgl_positions', 'positions_transformed_f32c'], new Float32Array([c.xs[k], c.ys[k]])); mk.update([['visible', !m]]); });
+                    const pp = new Float32Array(2 * c.np); for (let j = 0; j < c.np; j++) { pp[2*j] = c.xs[k * c.np + j]; pp[2*j + 1] = c.ys[k * c.np + j]; }
+                    setbuf(mk, ['wgl_positions', 'positions_transformed_f32c'], pp); mk.update([['visible', !m]]); });
                 legend(f, cmax, ext, k, m, vis);
-                el.steplab.textContent = m ? D.modes[m-1].label : D.labels[k];
-                el.info.innerHTML = (m ? D.modes[m-1].info + ' &nbsp; mode shape ×' : D.info[k] + ' &nbsp; deformation ×') + fmt(s);
+                el.steplab.textContent = m ? D.modes[m-1].label : D.labels[k].replace(' | ', ': ');
+                el.info.innerHTML = (m ? D.modes[m-1].info + ' &nbsp; mode shape ×' : D.info[k] + ' &nbsp; deformation ×') + fmt(s)
+                    + (picked && !m ? ' &nbsp; <b style="color:#c96a00">selected: ' + D.picks[picked.c].label[picked.i] + '</b>' : '');
                 window.__smf_rendered = (window.__smf_rendered || 0) + 1;
             }
             let timer = null;
             const stop = () => { if (timer) { clearInterval(timer); timer = null; el.play.textContent = 'Play'; } };
             el.play.onclick = () => {
                 if (timer) return stop();
-                if (parseInt(el.slider.value) >= D.nf - 1) el.slider.value = 0;
+                if (parseInt(el.slider.value) >= parseInt(el.slider.max)) el.slider.value = el.slider.min;
                 el.play.textContent = 'Pause';
-                timer = setInterval(() => { const k = parseInt(el.slider.value); if (k >= D.nf - 1) return stop(); el.slider.value = k + 1; render(); }, 200);
+                timer = setInterval(() => { const k = parseInt(el.slider.value); if (k >= parseInt(el.slider.max)) return stop(); el.slider.value = k + 1; render(); }, 200 / (parseFloat(el.speed.value) || 1));
+            };
+            el.speed.onchange = () => { if (timer) { stop(); el.play.onclick(); } };
+            // click on a region of a chart: mark its node in the 3D view (click it again, or an empty part of the chart, to clear)
+            (() => {
+                const scene = mesh.parent || (mesh.mesh && mesh.mesh.parent), WGL = window.WGL;
+                if (!scene || !scene.screen || !WGL || !D.picks.some(P => P.n)) return;
+                const screen = scene.screen;
+                screen.canvas.addEventListener('click', (e) => {
+                    const [x, y] = WGL.events2unitless(screen, e);
+                    for (let c = 0; c < D.picks.length; c++) { const P = D.picks[c]; if (!P.n) continue;
+                        const [vx, vy, vw, vh] = P.vp; if (x < vx || x > vx + vw || y < vy || y > vy + vh) continue;
+                        const dx = P.lim[0] + (x - vx) / vw * (P.lim[1] - P.lim[0]), dy = P.lim[2] + (y - vy) / vh * (P.lim[3] - P.lim[2]);
+                        let hit = -1; for (let i = 0; i < P.n; i++) { const j = 4 * i; if (dx >= P.box[j] && dx <= P.box[j+1] && dy >= P.box[j+2] && dy <= P.box[j+3]) { hit = i; break; } }
+                        picked = (hit < 0 || (picked && picked.c === c && picked.i === hit)) ? null : {c, i: hit};
+                        render(); return; }
+                });
+            })();
+            el.stepsel.onchange = () => {              // restrict the slider to one load step
+                stop(); const i = parseInt(el.stepsel.value), r = i < 0 ? [0, D.nf - 1] : D.steps[i];
+                el.slider.min = r[0]; el.slider.max = r[1];
+                if (i >= 0) el.slider.value = r[1];
+                render();
             };
             el.slider.oninput = render; el.scale.oninput = render; el.cmax.oninput = render;
             el.sel.onchange = () => { el.cmax.value = num(fieldByKey[el.sel.value].auto); render(); };
             el.model.onchange = () => { stop(); el.scale.value = modeOf() ? 1 : D.default_scale; render(); };
             el.auto.onclick = () => { el.cmax.value = num(fieldByKey[el.sel.value].auto); render(); };
-            [el.ed, el.gh, ...el.parts, ...el.ovs].forEach(c => { if (c) c.onchange = render; });
+            [el.ed, el.gh, el.trace, ...el.parts, ...el.ovs].forEach(c => { if (c) c.onchange = render; });
             const viewButtons = [el.reset, el.fit, el.iso, el.px, el.mx, el.py, el.my, el.pz, el.mz, el.box, el.zi, el.zo, el.rl, el.rr, el.up, el.dn, el.png];
             if (cam) {
                 el.reset.onclick = cam.reset; el.fit.onclick = cam.fit;
@@ -452,16 +555,17 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
         """
         Bonito.onload(session, legend, js"() => { $(code) }")
         toggles = Any[l_ed, l_gh]
+        push!(toggles, isempty(traces) ? DOM.span(l_tr; style = "display:none") : l_tr)
         append!(toggles, [l for (_, l) in part_cb if l !== nothing]); append!(toggles, [l for (_, l) in ov_cb if l !== nothing])
         bar1 = Any[DOM.label("Model ", model; style = isempty(v.modes) ? "display:none" : ""), DOM.label("Contour ", sel), DOM.label("max ", cmax, auto),
-                   DOM.label(play, slider, steplab; class = "step"), DOM.label("Deformation × ", scale)]
+                   DOM.label("Step ", stepsel; style = has_steps ? "" : "display:none"), DOM.label(play, slider, steplab; class = "step"), DOM.label("Speed ", speed), DOM.label("Deformation × ", scale), DOM.div(b_reset, b_box; class = "grp")]
         append!(bar1, toggles)
         return DOM.div(DOM.style(CSS),
             DOM.h1(title), DOM.div(subtitle; class = "sub"),
             DOM.div(bar1...; class = "bar"),
-            DOM.div(DOM.div(DOM.span("View"), b_reset, b_fit, b_iso, b_px, b_mx, b_py, b_my, b_mz, b_pz; class = "grp"),
-                    DOM.div(DOM.span("Zoom"), b_box, b_zi, b_zo; class = "grp"),
-                    DOM.div(DOM.span("Orbit"), b_rl, b_rr, b_up, b_dn; class = "grp"), l_pp, b_png, hint; class = "bar view"),
+            # only Reset and Box zoom are offered (in the first bar); the other view controls stay in the page, hidden, for the script that wires them
+            DOM.div(hint,
+                    DOM.div(b_fit, b_iso, b_px, b_mx, b_py, b_my, b_mz, b_pz, b_zi, b_zo, b_rl, b_rr, b_up, b_dn, l_pp, b_png; style = "display:none"); class = "bar view", style = "display:none"),
             DOM.div(DOM.div(legend; class = "left"), DOM.div(fig, info; class = "right"); class = "wrap"); class = "smf")
     end
 end

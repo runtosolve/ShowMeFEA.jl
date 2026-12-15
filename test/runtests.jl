@@ -31,10 +31,10 @@ v = VizData(model, frames; fields, overlays = [load, bolts], charts = [chart], m
 @test any(f -> f.key == :vm && f.max == 50.0, v.fields)      # yield field: contour limit = largest fy
 @test length(v.faces) > 2 * 12 && !isempty(v.feature)
 @test size(v.overlays[1].offset, 3) == 4 && v.overlays[1].notes == ["F = 1 kip", "F = 3 kip", "F = 4 kip", "F = 6 kip"]
-@test v.charts[1].marker.y == [1, 3, 4, 6]
+@test v.charts[1].marker.y == [1 3 4 6]                    # points × frames
 pos = ShowMeFEA.surface_positions(v, 2, 2.0)
 @test length(pos) == length(v.sv_pv)
-@test ShowMeFEA.surface_colors(v, 1, v.fields[2], 1e-3)[1] |> isnan     # plate has no plastic strain
+@test floor(ShowMeFEA.surface_colors(v, 1, v.fields[2], 1e-3)[1]) == 2 * ShowMeFEA.NBANDS + 1     # plate has no plastic strain: the band of points without a value
 @test length(ShowMeFEA.overlay_points(v, v.overlays[1], 3, 1.0)) == 10
 
 path = export_viewer(joinpath(mktempdir(), "test.html"), v; title = "ShowMeFEA test", view_labels = Dict(:pz => "Top"))

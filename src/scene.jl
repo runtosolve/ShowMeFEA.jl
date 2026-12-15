@@ -26,10 +26,13 @@ function draw_model!(ax, v::VizData, k::Int, fd::FieldDef; scale, cmax, palette 
         col = length(o.color) == 1 ? o.color[1] : o.color
         if o.kind == :segments
             push!(ovs, linesegments!(ax, pts; color = col, linewidth = o.linewidth, overdraw = true, visible = vis))
+        elseif o.kind == :triangles
+            push!(ovs, mesh!(ax, pts, [GLTriangleFace(3i - 2, 3i - 1, 3i) for i in 1:(length(pts) ÷ 3)]; color = o.color[1], shading = true,
+                             backlight = 1.0f0, specular = 0.25f0, shininess = 24.0f0, ssao, visible = vis))
         else
             R, H = o.marker
             push!(ovs, meshscatter!(ax, pts; marker = GeometryBasics.Cylinder(Point3f(0, 0, 0), Point3f(0, 0, 1), 1.0f0),
-                                    markersize = Vec3f(R, R, H), color = col, shading = true, specular = 0.3f0, ssao, visible = vis))
+                                    markersize = Vec3f(R, R, H), rotation = v.up == :y ? Vec3f(0, 1, 0) : Vec3f(0, 0, 1), color = col, shading = true, specular = 0.3f0, ssao, visible = vis))
         end
     end
     return (; mesh = msh, edges = ed, feature = ft, ghost = gh, overlays = ovs)
@@ -79,7 +82,7 @@ const SERIES = RGBf(_hex("#2a78d6")); const ACCENT = RGBf(_hex("#b3261e"))
 _col(c, default) = c === nothing ? default : to_color(c)
 
 "draw the charts of `v` into the grid layout `gl`; returns the marker plots (one per chart, `nothing` without marker)"
-function charts!(gl, v::VizData, k::Int)
+function charts!(gl, v::VizData, k::Int; axes = nothing, highlights = nothing, traces = nothing)
     ink = RGBf(0.32, 0.32, 0.31); grid = RGBf(0.88, 0.88, 0.85)
     kw = (; xgridcolor = grid, ygridcolor = grid, topspinevisible = false, rightspinevisible = false, titlealign = :left,
           titlesize = 14, titlefont = :regular, xlabelsize = 12, ylabelsize = 12, xticklabelsize = 11, yticklabelsize = 11,
@@ -94,13 +97,34 @@ function charts!(gl, v::VizData, k::Int)
             vlines!(ax, [h.x]; color = _col(h.color, ACCENT), linewidth = h.linewidth, linestyle = h.linestyle, label = h.label)
         end
         for cv in c.curves
+            if traces !== nothing && haskey(cv, :stamp) && cv.stamp !== nothing     # drawn as segments, which the page can cut at the current frame
+                seg = Point2f[]
+                for j in 1:(length(cv.x) - 1)
+                    (isfinite(cv.x[j]) && isfinite(cv.x[j + 1])) && push!(seg, Point2f(cv.x[j], cv.y[j]), Point2f(cv.x[j + 1], cv.y[j + 1]))
+                end
+                isempty(seg) && push!(seg, Point2f(NaN), Point2f(NaN))
+                push!(traces, (plot = linesegments!(ax, seg; color = _col(cv.color, SERIES), linewidth = cv.linewidth, label = cv.label), curve = cv))
+                continue
+            end
             lines!(ax, cv.x, cv.y; color = _col(cv.color, SERIES), linewidth = cv.linewidth, linestyle = cv.linestyle, label = cv.label)
         end
         if c.marker === nothing
             push!(markers, nothing)
         else
-            push!(markers, scatter!(ax, [Point2f(c.marker.x[k], c.marker.y[k])]; color = SERIES, strokecolor = :white, strokewidth = 2, markersize = 13))
+            np = size(c.marker.x, 1)
+            push!(markers, scatter!(ax, [Point2f(c.marker.x[i, k], c.marker.y[i, k]) for i in 1:np]; color = np == 1 ? SERIES : RGBf(0.05, 0.05, 0.05),
+                                    strokecolor = :white, strokewidth = np == 1 ? 2 : 0.8, markersize = np == 1 ? 13 : 6.5))
         end
+        for t in c.texts
+            text!(ax, t.x, t.y; text = t.text, fontsize = t.size, align = t.align, color = ink)
+        end
+        if highlights !== nothing         # outline of the picked region; the page moves and shows it
+            hc = RGBf(1.0, 0.55, 0.0)
+            push!(highlights, isempty(c.picks) ? nothing : (p = c.picks[1]; scatter!(ax, [Point2f((p.x0 + p.x1) / 2, (p.y0 + p.y1) / 2)]; marker = :rect, markerspace = :data,
+                markersize = Vec2f(p.x1 - p.x0, p.y1 - p.y0), color = RGBAf(1.0, 0.55, 0.0, 0.16), strokecolor = hc, strokewidth = 2, visible = false)))
+        end
+        axes === nothing || push!(axes, ax)
+        c.axes || (hidedecorations!(ax; label = false); hidespines!(ax))
         c.limits === nothing || limits!(ax, c.limits...)
         labelled = any(x -> x.label !== nothing, c.curves) || any(x -> x.label !== nothing, c.hlines) || any(x -> x.label !== nothing, c.vlines)
         labelled && c.legend != :none && axislegend(ax; position = c.legend, framevisible = false, labelsize = 11, patchsize = (18, 10), rowgap = 0, padding = (4, 4, 2, 2))
