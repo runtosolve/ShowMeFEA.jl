@@ -52,7 +52,7 @@ end
 
 """
     viewer_app(v; title = "Shell model", subtitle = "", palette = :abaqus, size = (1420, 820), frame = last,
-               field = first, model_label = "Analysis (steps)", view_labels = Dict()) -> Bonito.App
+               field = first, model_label = "Analysis (steps)", view_labels = Dict(), triad = true) -> Bonito.App
 
 The viewer as a Bonito application (see [`serve_viewer`](@ref), [`export_viewer`](@ref)). `palette` is `:abaqus`
 (spectrum), `:viridis` or `:blue`; signed fields use a blue–orange diverging scale except with `:abaqus`.
@@ -64,10 +64,13 @@ and `#persp=0` (near-orthographic projection).
 
 View controls: left-drag rotates about the vertical axis, right-drag pans, wheel zooms; Shift + drag or the Box zoom
 button zooms to a drawn box, double-click centres on a point. The second bar offers Reset and Box zoom.
+
+`triad = true` draws the global X, Y, Z axes in the lower left corner of the 3D view. The triad turns with the
+model; its letters are screen text, so they always face the reader. Axes pointing away from the reader are drawn fainter.
 """
 function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle::AbstractString = "", palette::Symbol = :abaqus,
                     size = (1420, 820), frame::Int = nframes(v), field::Symbol = v.fields[1].key, model_label::AbstractString = "Analysis (steps)",
-                    view_labels = Dict{Symbol,String}())
+                    view_labels = Dict{Symbol,String}(), triad::Bool = true)
     vl = merge(DEFAULT_VIEW_LABELS, Dict{Symbol,String}(Symbol(k) => String(s) for (k, s) in view_labels))
     return App(; title) do session
         WGLMakie.activate!()
@@ -128,7 +131,7 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
                               "bot" => String(f.bot), "auto" => f.max, "yield" => f.yield) for f in v.fields],
             "seq" => tohex.(sequential_bands(palette)), "div" => tohex.(diverging_bands(palette)),
             "default_scale" => v.default_scale, "frame0" => frame - 1, "field0" => String(field), "size" => v.size, "center" => v.center,
-            "steps" => has_steps ? step_range : Vector{Int}[], "up" => v.up == :y ? [0, 1, 0] : [0, 0, 1], "labels" => v.labels, "info" => v.info, "notes" => v.notes,
+            "steps" => has_steps ? step_range : Vector{Int}[], "up" => v.up == :y ? [0, 1, 0] : [0, 0, 1], "triad" => triad, "labels" => v.labels, "info" => v.info, "notes" => v.notes,
             "parts" => [Dict("name" => p.name, "toggle" => p.toggle, "visible" => p.visible) for p in v.parts],
             "overlays" => [Dict("name" => o.name, "kind" => String(o.kind), "npts" => npoints(o), "nfo" => Base.size(o.offset, 3),
                                 "anchor" => Int32.(o.anchor .- 1), "off" => vec(o.offset), "toggle" => o.toggle, "visible" => o.visible,
@@ -337,13 +340,54 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
                 const inScene = (e) => { const [x, y] = WGL.events2unitless(screen, e), [sx, sy, sw, sh] = scene.viewport.value; return x >= sx && x < sx + sw && y >= sy && y < sy + sh; };
                 const ctl = new old.constructor(camera, canvas, () => true, inScene);
                 ctl.target.copy(old.target); scene.orbitcontrols = ctl;
+                // ---- coordinate triad in the lower left corner of the 3D view: a 2D canvas over the scene, so the letters always face the reader
+                const TRIAD = 104, triad = D.triad ? document.createElement('canvas') : null;
+                if (triad) { triad.className = 'triad'; Object.assign(triad.style, { position: 'fixed', pointerEvents: 'none', zIndex: 15 }); document.body.appendChild(triad); requestAnimationFrame(() => drawTriad()); }
+                const placeTriad = () => {
+                    const r = canvas.getBoundingClientRect(); let left = r.left + 8, top = r.bottom - TRIAD - 8;
+                    try {   // corner of the 3D scene inside the figure canvas
+                        const [sx, sy] = scene.viewport.value, a = WGL.events2unitless(screen, { clientX: r.left, clientY: r.bottom }),
+                              b = WGL.events2unitless(screen, { clientX: r.right, clientY: r.top });
+                        const kx = (r.right - r.left) / (b[0] - a[0]), ky = (r.top - r.bottom) / (b[1] - a[1]);
+                        const l2 = r.left + (sx - a[0]) * kx + 8, t2 = r.bottom + (sy - a[1]) * ky - TRIAD - 8;
+                        if (isFinite(l2) && isFinite(t2)) { left = l2; top = t2; }
+                    } catch (_) {}
+                    top = Math.min(top, window.innerHeight - TRIAD - 8);   // stays in sight when the view runs below the window
+                    triad.style.left = left + 'px'; triad.style.top = top + 'px';
+                };
+                const drawTriad = () => {
+                    if (!triad) return;
+                    const pr = window.devicePixelRatio || 1;
+                    if (triad.width !== Math.round(TRIAD * pr)) { triad.width = triad.height = Math.round(TRIAD * pr); triad.style.width = triad.style.height = TRIAD + 'px'; }
+                    placeTriad();
+                    const g = triad.getContext('2d'), e = camera.matrixWorldInverse.elements, c = TRIAD / 2, L = 30;
+                    g.setTransform(pr, 0, 0, pr, 0, 0); g.clearRect(0, 0, TRIAD, TRIAD);
+                    // view-space direction of each global axis: x to the right, y up, z towards the reader
+                    const axes = [['X', '#d91a1a', e[0], e[1], e[2]], ['Y', '#008c26', e[4], e[5], e[6]], ['Z', '#1a40e6', e[8], e[9], e[10]]];
+                    axes.sort((p, q) => p[4] - q[4]);   // farthest first
+                    g.lineCap = 'round'; g.lineJoin = 'round'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 13px system-ui, -apple-system, Helvetica, Arial, sans-serif';
+                    for (const [name, color, x, y, z] of axes) {
+                        const px = c + L * x, py = c - L * y, len = Math.hypot(x, y);
+                        g.globalAlpha = z < -0.05 ? 0.45 : 1; g.strokeStyle = color; g.fillStyle = color; g.lineWidth = 2.4;
+                        g.beginPath(); g.moveTo(c, c); g.lineTo(px, py); g.stroke();
+                        if (len > 0.12) {   // arrow head
+                            const ux = x / len, uy = -y / len, hl = 8 * Math.min(1, len / 0.5), hw = 0.42 * hl;
+                            g.beginPath(); g.moveTo(px + 3 * ux, py + 3 * uy); g.lineTo(px - hl * ux - hw * uy, py - hl * uy + hw * ux); g.lineTo(px - hl * ux + hw * uy, py - hl * uy - hw * ux); g.closePath(); g.fill();
+                        } else { g.beginPath(); g.arc(c, c, 3.2, 0, 2 * Math.PI); g.fill(); }   // axis seen end on
+                        // the letter sits beyond the tip, pushed outward along the axis as seen (or up and right when seen end on)
+                        const ox = len > 0.12 ? x / len : 0.7, oy = len > 0.12 ? -y / len : -0.7;
+                        g.lineWidth = 3; g.strokeStyle = 'rgba(245,245,242,0.9)'; g.strokeText(name, px + 13 * ox, py + 13 * oy); g.fillText(name, px + 13 * ox, py + 13 * oy);
+                    }
+                    g.globalAlpha = 1;
+                };
+                window.addEventListener('resize', drawTriad); window.addEventListener('scroll', drawTriad, true);
                 const sync = () => {
                     const [w, h] = wcam.resolution.value, dd = camera.position.distanceTo(ctl.target);
                     camera.aspect = w / h; camera.near = 0.05 * dd; camera.far = dd + 4 * D.size;
                     camera.updateProjectionMatrix(); camera.updateWorldMatrix();
                     wcam.update_matrices(camera.matrixWorldInverse.elements, camera.projectionMatrix.elements, [w, h], camera.position.toArray());
                     if (wcam.original_light_direction) wcam.update_light_dir(wcam.original_light_direction);
-                    markerScale(dd);
+                    markerScale(dd); drawTriad();
                 };
                 // cylinder markers shrink with the view distance once zoomed in (constant size on screen), so they pinpoint a location
                 let mkK = 1;

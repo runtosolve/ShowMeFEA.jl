@@ -1,7 +1,7 @@
 name = "ShowMeFEA"
 uuid = "e5fcf126-3286-4f4a-8f15-223f75466a7c"
 authors = ["Cris Moen <cris.moen@runtosolve.com>"]
-version = "0.2.0"
+version = "0.2.1"
 
 [deps]
 Bonito = "824d6782-a2ef-11e9-3a09-e5662e0c26f8"
