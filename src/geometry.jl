@@ -15,6 +15,9 @@ end
 
 # band coordinate in [0, 2 NBANDS + 2): sequential fields use the first NBANDS colors, then one gray band
 # (yielded), diverging fields the next NBANDS, and the last band (NAN_BAND) marks points without a value
+"band (0 … NBANDS-1 of the sequential palette) of category `i` of `n`, spread over the palette"
+category_band(i::Integer, n::Integer) = n <= 1 ? 0 : round(Int, (clamp(i, 1, n) - 1) * (NBANDS - 1) / (n - 1))
+
 function surface_colors(v::VizData, k::Int, fd::FieldDef, cmax::Real; mode::Int = 0)
     out = Vector{Float32}(undef, length(v.sv_pv))
     if mode > 0
@@ -22,6 +25,15 @@ function surface_colors(v::VizData, k::Int, fd::FieldDef, cmax::Real; mode::Int 
         for i in eachindex(v.sv_pv)
             n = v.pv_node[v.sv_pv[i]]
             out[i] = NBANDS * clamp(hypot(U[1, n], U[2, n], U[3, n]), 0.0, 1 - 1e-6)
+        end
+        return out
+    end
+    if fd.kind == :cat
+        for i in eachindex(v.sv_pv)
+            key = v.sv_side[i] > 0 ? fd.top : fd.bot
+            q = v.stored[key][v.sv_pv[i], k]
+            r = v.range[key]
+            out[i] = q == QNAN ? NAN_BAND : category_band(round(Int, r[1] + q / 65534 * (r[2] - r[1])), length(fd.categories)) + 0.5f0
         end
         return out
     end

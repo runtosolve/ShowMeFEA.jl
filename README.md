@@ -37,6 +37,8 @@ frames = [Frame(disp[k]; fields = Dict(:vm_top => ..., :vm_bot => ..., :peeq => 
 fields = [FieldDef(:vm, "von Mises stress"; unit = "ksi", top = :vm_top, bot = :vm_bot, yield = true),
           FieldDef(:peeq, "Equivalent plastic strain"),
           FieldDef(:uz, "Vertical displacement"; unit = "in", kind = :div)]
+# kind = :cat is a categorical field: values are category numbers 1 … n, drawn one colour each with the names in the legend,
+# e.g. FieldDef(:part, "Part"; kind = :cat, categories = ["plate", "stiffener"])
 
 # optional: overlays anchored to nodes (loads, bolts), charts, buckling modes, legend notes
 load  = Overlay("Load", :segments, anchors, offsets; notes = per_step_html)   # offsets 3 × npts (× nsteps)

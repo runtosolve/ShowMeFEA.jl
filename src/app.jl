@@ -128,7 +128,7 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
             "stored" => Dict(String(k) => vec(a) for (k, a) in v.stored),
             "range" => Dict(String(k) => [r[1], r[2]] for (k, r) in v.range),
             "fields" => [Dict("key" => String(f.key), "label" => f.label, "unit" => f.unit, "kind" => String(f.kind), "top" => String(f.top),
-                              "bot" => String(f.bot), "auto" => f.max, "yield" => f.yield) for f in v.fields],
+                              "bot" => String(f.bot), "auto" => f.max, "yield" => f.yield, "cats" => f.categories) for f in v.fields],
             "seq" => tohex.(sequential_bands(palette)), "div" => tohex.(diverging_bands(palette)),
             "default_scale" => v.default_scale, "frame0" => frame - 1, "field0" => String(field), "size" => v.size, "center" => v.center,
             "steps" => has_steps ? step_range : Vector{Int}[], "up" => v.up == :y ? [0, 1, 0] : [0, 0, 1], "triad" => triad, "labels" => v.labels, "info" => v.info, "notes" => v.notes,
@@ -230,6 +230,7 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
                 nor[3*i] /= l; nor[3*i+1] /= l; nor[3*i+2] /= l;
             }
         }
+        const catBand = (i, n) => n <= 1 ? 0 : Math.round((Math.min(Math.max(i, 1), n) - 1) * (NB - 1) / (n - 1));
         function colors(k, f, cmax) {
             const m = modeOf();
             if (m) {   // mode: colour = normalised translation magnitude
@@ -240,6 +241,16 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
                     col[i] = NB * Math.max(0, Math.min(1 - 1e-6, val));
                 }
                 return [0, vmax];
+            }
+            if (f.kind === 'cat') {
+                const top = D.stored[f.top], bot = D.stored[f.bot], rt = D.range[f.top], rb = D.range[f.bot], o = k * D.npv, n = f.cats.length;
+                for (let i = 0; i < nsv; i++) {
+                    const t = D.sv_side[i] > 0, q = (t ? top : bot)[o + D.sv_pv[i]];
+                    if (q === 65535) { col[i] = 2 * NB + 1.5; continue; }
+                    const r = t ? rt : rb, c = Math.round(r[0] + q / 65534 * (r[1] - r[0]));
+                    col[i] = catBand(c, n) + 0.5;
+                }
+                return [1, n];
             }
             const lo = f.kind === 'seq' ? 0 : -cmax, hi = cmax, base = f.kind === 'seq' ? 0 : NB + 1;
             const top = D.stored[f.top], bot = D.stored[f.bot], rt = D.range[f.top], rb = D.range[f.bot], o = k * D.npv;
@@ -284,6 +295,11 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
         function legend(f, cmax, ext, k, m, vis) {
             const cols = (m || f.kind === 'seq') ? D.seq : D.div, lo = (m || f.kind === 'seq') ? 0 : -cmax;
             if (m) cmax = 1;
+            if (!m && f.kind === 'cat') {
+                let h = '<div class="ttl">' + f.label + '</div>';
+                f.cats.forEach((c, i) => { h += '<div class="row" style="margin-bottom:4px"><div class="sw" style="border-top-width:1px;background:' + D.seq[catBand(i + 1, f.cats.length)] + '"></div><div class="lab" style="transform:none">' + c + '</div></div>'; });
+                el.legend.innerHTML = h; return;
+            }
             let h = '<div class="ttl">' + (m ? 'Translation (normalised, largest component = 1)' : f.label + (f.unit ? ' (' + f.unit + ')' : '')) + '</div>';
             if (f.yield && !m) {
                 const fys = Array.from(new Set(Array.from(D.pv_fy).filter(x => x < 1e29).map(x => fmt(x))));

@@ -158,6 +158,11 @@ function render_image(path::AbstractString, v::VizData, frame::Int = nframes(v);
         Colorbar(fig[1, 2]; colormap = cgrad(sequential_bands(palette), NBANDS; categorical = true), limits = (0, 1),
                  label = "normalised translation", width = 22, ticklabelsize = 13, labelsize = 14, height = Relative(0.6), tellheight = false)
         info = _strip(v.modes[mode].info) * "    mode shape ×" * fmt(scale)
+    elseif fd.kind == :cat
+        n = length(fd.categories); sb = sequential_bands(palette)
+        Colorbar(fig[1, 2]; colormap = cgrad([sb[category_band(i, n) + 1] for i in 1:n], n; categorical = true), limits = (0.5, n + 0.5),
+                 ticks = (1:n, fd.categories), label = fd.label, width = 22, ticklabelsize = 13, labelsize = 14, height = Relative(0.6), tellheight = false)
+        info = v.labels[frame] * "    " * _strip(v.info[frame]) * "    deformation ×" * fmt(scale)
     else
         bands = fd.kind == :seq ? sequential_bands(palette) : diverging_bands(palette)
         lo = fd.kind == :seq ? 0.0 : -cm

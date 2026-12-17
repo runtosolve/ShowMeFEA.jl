@@ -57,12 +57,14 @@ nnodes(m::ShellModel) = size(m.x, 1)
 nelements(m::ShellModel) = sum(length(p.conn) for p in m.parts)
 
 """
-    FieldDef(key, label; unit = "", kind = :seq, top = key, bot = top, max = NaN, yield = false)
+    FieldDef(key, label; unit = "", kind = :seq, top = key, bot = top, max = NaN, yield = false, categories = String[])
 
 A contour field of the page. `top`/`bot` name the frame field arrays drawn on the `+normal` and `−normal` surfaces
 (the same array for both by default; e.g. `top = :vm_top, bot = :vm_bot` for the two surfaces of a shell). `kind` is
 `:seq` (0 … max, magnitudes) or `:div` (−max … max, signed). `max` is the default contour limit (automatic when
 `NaN`: the yield stress of the model for `yield = true` fields, else a round number above the largest value).
+`kind = :cat` is a categorical field: the values are category numbers 1 … n, `categories` their n names, each drawn
+in its own colour with the names in the legend (e.g. one colour per part).
 """
 struct FieldDef
     key::Symbol
@@ -73,11 +75,13 @@ struct FieldDef
     bot::Symbol
     max::Float64
     yield::Bool
+    categories::Vector{String}
 end
 function FieldDef(key::Symbol, label::AbstractString; unit::AbstractString = "", kind::Symbol = :seq, top::Symbol = key, bot::Symbol = top,
-                  max::Real = NaN, yield::Bool = false)
-    kind in (:seq, :div) || throw(ArgumentError("kind must be :seq or :div"))
-    return FieldDef(key, String(label), String(unit), kind, top, bot, Float64(max), yield)
+                  max::Real = NaN, yield::Bool = false, categories = String[])
+    kind in (:seq, :div, :cat) || throw(ArgumentError("kind must be :seq, :div or :cat"))
+    kind == :cat && isempty(categories) && throw(ArgumentError("a :cat field needs its category names"))
+    return FieldDef(key, String(label), String(unit), kind, top, bot, Float64(max), yield, String.(collect(categories)))
 end
 
 """
@@ -408,7 +412,7 @@ function VizData(model::ShellModel, frames::AbstractVector{Frame}; fields, overl
     for f in fields
         haskey(stored, f.top) && haskey(stored, f.bot) || throw(ArgumentError("field $(f.key): no frame data named $(f.top)/$(f.bot)"))
         mx = isfinite(f.max) ? f.max : (f.yield && !isempty(fyl)) ? Float64(maximum(fyl)) : amax(f.top, f.bot)
-        push!(fds, FieldDef(f.key, f.label, f.unit, f.kind, f.top, f.bot, mx, f.yield))
+        push!(fds, FieldDef(f.key, f.label, f.unit, f.kind, f.top, f.bot, f.kind == :cat ? Float64(length(f.categories)) : mx, f.yield, f.categories))
     end
     isempty(fds) && throw(ArgumentError("at least one field"))
 

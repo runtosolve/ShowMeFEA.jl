@@ -37,6 +37,12 @@ pos = ShowMeFEA.surface_positions(v, 2, 2.0)
 @test floor(ShowMeFEA.surface_colors(v, 1, v.fields[2], 1e-3)[1]) == 2 * ShowMeFEA.NBANDS + 1     # plate has no plastic strain: the band of points without a value
 @test length(ShowMeFEA.overlay_points(v, v.overlays[1], 3, 1.0)) == 10
 
+# categorical fields
+fc = FieldDef(:part, "Part"; kind = :cat, categories = ["plate", "stiffener"])
+@test fc.kind == :cat && fc.categories == ["plate", "stiffener"]
+@test_throws ArgumentError FieldDef(:part, "Part"; kind = :cat)
+@test ShowMeFEA.category_band(1, 2) == 0 && ShowMeFEA.category_band(2, 2) == ShowMeFEA.NBANDS - 1 && ShowMeFEA.category_band(1, 1) == 0
+
 path = export_viewer(joinpath(mktempdir(), "test.html"), v; title = "ShowMeFEA test", view_labels = Dict(:pz => "Top"))
 @test isfile(path) && filesize(path) > 100_000
 html = read(path, String)
