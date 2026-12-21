@@ -37,6 +37,10 @@ pos = ShowMeFEA.surface_positions(v, 2, 2.0)
 @test floor(ShowMeFEA.surface_colors(v, 1, v.fields[2], 1e-3)[1]) == 2 * ShowMeFEA.NBANDS + 1     # plate has no plastic strain: the band of points without a value
 @test length(ShowMeFEA.overlay_points(v, v.overlays[1], 3, 1.0)) == 10
 
+# pick regions of a chart, with and without the values they span
+pk = Chart("cells"; picks = [(0, 1, 0, 1, 3, "cell 1"), (1, 2, 0, 1, 7, "cell 2", (0, 0.5, -10, 10, "Slip (in)", "Force (lb)"))]).picks
+@test pk[1].axis === nothing && pk[2].axis == (0.0, 0.5, -10.0, 10.0) && pk[2].ylabel == "Force (lb)" && pk[2].node == 7
+
 # categorical fields
 fc = FieldDef(:part, "Part"; kind = :cat, categories = ["plate", "stiffener"])
 @test fc.kind == :cat && fc.categories == ["plate", "stiffener"]

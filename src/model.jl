@@ -192,6 +192,9 @@ and `marker = (x = ..., y = ...)` the point of the current frame (one value per 
 with one row per point and one column per frame move several points, e.g. one in each cell of small multiples).
 `picks = [(x0, x1, y0, y1, node, label), ...]` makes regions of the chart clickable: a click highlights the region and
 marks the model node `node` in the 3D view (e.g. the fastener of a cell of small multiples); a second click clears it.
+Hovering over a region shows it enlarged in a pop-up beside the pointer, with the curves and the current point of the
+region. A seventh entry `(xmin, xmax, ymin, ymax, xlabel, ylabel)` gives the values the region spans, so the pop-up
+can label its axes: `(x0, x1, y0, y1, node, label, (0, 0.5, 0, 1800, "Slip (in)", "Force (lb)"))`.
 `height` is the height of the chart relative to the other charts of the column.
 `limits = (xmin, xmax, ymin, ymax)` fixes the axis ranges (e.g. to compare several pages at one scale); by default
 they follow the data.
@@ -208,7 +211,7 @@ struct Chart
     limits::Union{Nothing,NTuple{4,Float64}}
     axes::Bool                       # false: no ticks, grid or spines (for small multiples drawn in one chart)
     texts::Vector{NamedTuple}        # annotations (x, y, text, size, align)
-    picks::Vector{NamedTuple}        # clickable regions (x0, x1, y0, y1, node, label)
+    picks::Vector{NamedTuple}        # clickable regions (x0, x1, y0, y1, node, label, axis, xlabel, ylabel)
     height::Float64                  # height of the chart relative to the others in the column
 end
 Chart(title::AbstractString; xlabel = "", ylabel = "", curves = [], hlines = [], vlines = [], marker = nothing, legend::Symbol = :rb,
@@ -216,7 +219,16 @@ Chart(title::AbstractString; xlabel = "", ylabel = "", curves = [], hlines = [],
     Chart(String(title), String(xlabel), String(ylabel), collect(NamedTuple, curves), collect(NamedTuple, hlines), collect(NamedTuple, vlines),
           marker === nothing ? nothing : (x = _marker_matrix(marker.x), y = _marker_matrix(marker.y)), legend,
           limits === nothing ? nothing : NTuple{4,Float64}(Float64.(Tuple(limits))), axes, collect(NamedTuple, texts),
-          NamedTuple[(x0 = Float64(p[1]), x1 = Float64(p[2]), y0 = Float64(p[3]), y1 = Float64(p[4]), node = Int(p[5]), label = String(p[6])) for p in picks], Float64(height))
+          NamedTuple[_pick(p) for p in picks], Float64(height))
+# a pick region from (x0, x1, y0, y1, node, label[, (xmin, xmax, ymin, ymax, xlabel, ylabel)]); the optional last entry gives the
+# values the region spans and its axis names, shown when the region is enlarged on hover
+_pick(p::NamedTuple) = p
+function _pick(p)
+    a = length(p) >= 7 ? p[7] : nothing
+    return (x0 = Float64(p[1]), x1 = Float64(p[2]), y0 = Float64(p[3]), y1 = Float64(p[4]), node = Int(p[5]), label = String(p[6]),
+            axis = a === nothing ? nothing : NTuple{4,Float64}(Float64.((a[1], a[2], a[3], a[4]))),
+            xlabel = a === nothing || length(a) < 5 ? "" : String(a[5]), ylabel = a === nothing || length(a) < 6 ? "" : String(a[6]))
+end
 "a chart annotation at (x, y)"
 chart_text(x, y, text; size = 10, align = (:left, :center)) = (; x = Float64(x), y = Float64(y), text = String(text), size = Float64(size), align)
 "marker coordinates as points × frames: a vector is one point per frame, a matrix several points (one row each)"

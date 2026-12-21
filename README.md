@@ -7,6 +7,7 @@ displacements and the element or nodal fields into
   play, contour selector with banded legend, deformation scale, mesh edges, undeformed outline, part and overlay
   toggles, buckling modes, charts that follow the step, preset views, box zoom, orbit/tilt buttons,
   an X-Y-Z triad whose letters always face the reader,
+  chart regions (e.g. the cells of small multiples) that enlarge on hover and mark their node on click,
   orthographic toggle and PNG export;
 * a **live page** served by Bonito/WGLMakie (`serve_viewer`);
 * **still images** rendered with GLMakie (`render_image`): ambient occlusion, anti-aliasing, colour bar, charts.

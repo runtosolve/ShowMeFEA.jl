@@ -60,7 +60,7 @@ The viewer as a Bonito application (see [`serve_viewer`](@ref), [`export_viewer`
 
 The page accepts an initial state in the URL hash: `#frame=12&field=peeq&scale=5&cmax=0.02&edges=0`, `#model=m1`
 (buckling mode 1), `#part2=0` / `#ov1=0` (hide part 2 / overlay 1), `#view=mz` (preset: iso, px, mx, py, my, pz, mz)
-and `#persp=0` (near-orthographic projection).
+and `#persp=0` (near-orthographic projection); `#pick=2,5` selects region 5 of chart 2 and `#hover=2,5` shows it enlarged.
 
 View controls: left-drag rotates about the vertical axis, right-drag pans, wheel zooms; Shift + drag or the Box zoom
 button zooms to a drawn box, double-click centres on a point. The second bar offers Reset and Box zoom.
@@ -101,7 +101,11 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
             ax = chart_axes[i]; vp = ax.scene.viewport[]; lim = ax.finallimits[]
             return Dict("n" => length(c.picks), "vp" => Float64[vp.origin[1], vp.origin[2], vp.widths[1], vp.widths[2]],
                         "lim" => Float64[lim.origin[1], lim.origin[1] + lim.widths[1], lim.origin[2], lim.origin[2] + lim.widths[2]],
-                        "box" => reduce(vcat, [[p.x0, p.x1, p.y0, p.y1] for p in c.picks]), "node" => Int32[p.node - 1 for p in c.picks], "label" => [p.label for p in c.picks])
+                        "box" => reduce(vcat, [[p.x0, p.x1, p.y0, p.y1] for p in c.picks]), "node" => Int32[p.node - 1 for p in c.picks], "label" => [p.label for p in c.picks],
+                        "axis" => reduce(vcat, [p.axis === nothing ? fill(NaN, 4) : collect(p.axis) for p in c.picks]), "xl" => [p.xlabel for p in c.picks], "yl" => [p.ylabel for p in c.picks],
+                        # the curves of the chart, for the enlarged view of a region on hover
+                        "curves" => [Dict("x" => Float32.(cv.x), "y" => Float32.(cv.y), "color" => tohex(_col(cv.color, SERIES)), "lw" => Float64(cv.linewidth),
+                                          "stamp" => cv.stamp === nothing ? Int32[] : Int32.(cv.stamp .- 1)) for cv in c.curves])
         end
         mk_chart = [i - 1 for (i, m) in enumerate(markers) if m !== nothing]
 
@@ -517,7 +521,7 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
                 return { ctl, camera, view, presets, zoom, orbit, tilt, setPersp, setBox, boxMode: () => boxMode, zoomTo, reset, savePNG, fit: () => view(dir().toArray(), camera.up.toArray()) };
             })();
             window.__smf.cam = cam;
-            let lastVis = null;
+            let lastVis = null, hoverRedraw = null;
             function render() {
                 const k = parseInt(el.slider.value), f = fieldByKey[el.sel.value];
                 const s = parseFloat(el.scale.value) || 0, cmax = parseFloat(el.cmax.value) > 0 ? parseFloat(el.cmax.value) : f.auto;
@@ -554,6 +558,7 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
                     const pp = new Float32Array(2 * c.np); for (let j = 0; j < c.np; j++) { pp[2*j] = c.xs[k * c.np + j]; pp[2*j + 1] = c.ys[k * c.np + j]; }
                     setbuf(mk, ['wgl_positions', 'positions_transformed_f32c'], pp); mk.update([['visible', !m]]); });
                 legend(f, cmax, ext, k, m, vis);
+                if (hoverRedraw) hoverRedraw();
                 el.steplab.textContent = m ? D.modes[m-1].label : D.labels[k].replace(' | ', ': ');
                 el.info.innerHTML = (m ? D.modes[m-1].info + ' &nbsp; mode shape ×' : D.info[k] + ' &nbsp; deformation ×') + fmt(s)
                     + (picked && !m ? ' &nbsp; <b style="color:#c96a00">selected: ' + D.picks[picked.c].label[picked.i] + '</b>' : '');
@@ -582,6 +587,80 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
                         picked = (hit < 0 || (picked && picked.c === c && picked.i === hit)) ? null : {c, i: hit};
                         render(); return; }
                 });
+            })();
+            // hover over a region of a chart (e.g. one cell of small multiples): the region is drawn enlarged beside the pointer
+            (() => {
+                const scene = mesh.parent || (mesh.mesh && mesh.mesh.parent), WGL = window.WGL;
+                if (!scene || !scene.screen || !WGL || !D.picks.some(P => P.n)) return;
+                const screen = scene.screen, cv = screen.canvas, W = 340, H = 300, pop = document.createElement('canvas');
+                Object.assign(pop.style, { position: 'fixed', display: 'none', pointerEvents: 'none', zIndex: 30, width: W + 'px', height: H + 'px', background: '#fff',
+                                           border: '1px solid #b9b9b4', borderRadius: '6px', boxShadow: '0 6px 24px rgba(0,0,0,0.22)' });
+                document.body.appendChild(pop);
+                let hov = null;
+                const find = (e) => {
+                    const [x, y] = WGL.events2unitless(screen, e);
+                    for (let c = 0; c < D.picks.length; c++) { const P = D.picks[c]; if (!P.n) continue;
+                        const [vx, vy, vw, vh] = P.vp; if (x < vx || x > vx + vw || y < vy || y > vy + vh) continue;
+                        const dx = P.lim[0] + (x - vx) / vw * (P.lim[1] - P.lim[0]), dy = P.lim[2] + (y - vy) / vh * (P.lim[3] - P.lim[2]);
+                        for (let i = 0; i < P.n; i++) { const j = 4 * i; if (dx >= P.box[j] && dx <= P.box[j+1] && dy >= P.box[j+2] && dy <= P.box[j+3]) return {c, i}; }
+                        return null; }
+                    return null;
+                };
+                const tick = (v) => { const a = Math.abs(v); return a < 1e-12 ? '0' : a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : a >= 1 ? v.toFixed(2) : String(parseFloat(v.toPrecision(2))); };
+                const draw = () => {
+                    if (!hov) return;
+                    const P = D.picks[hov.c], j = 4 * hov.i, x0 = P.box[j], x1 = P.box[j+1], y0 = P.box[j+2], y1 = P.box[j+3];
+                    const pr = window.devicePixelRatio || 1;
+                    if (pop.width !== Math.round(W * pr)) { pop.width = Math.round(W * pr); pop.height = Math.round(H * pr); }
+                    const g = pop.getContext('2d'); g.setTransform(pr, 0, 0, pr, 0, 0); g.clearRect(0, 0, W, H);
+                    const a0 = P.axis[j], a1 = P.axis[j+1], b0 = P.axis[j+2], b1 = P.axis[j+3], hasAx = a0 === a0;
+                    const L = hasAx ? 58 : 14, R = 16, T = 34, B = hasAx ? 44 : 14, pw = W - L - R, ph = H - T - B;
+                    const X = (x) => L + (x - x0) / (x1 - x0) * pw, Y = (y) => T + ph - (y - y0) / (y1 - y0) * ph;
+                    const font = 'px system-ui, -apple-system, Helvetica, Arial, sans-serif';
+                    g.fillStyle = '#191919'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = 'bold 12' + font; g.fillText(P.label[hov.i], 12, 17, W - 24);
+                    g.strokeStyle = '#c8c8c4'; g.lineWidth = 1; g.strokeRect(L + 0.5, T + 0.5, pw, ph);
+                    if (hasAx) {
+                        g.font = '11' + font; g.fillStyle = '#555';
+                        const zx = a0 < 0 && a1 > 0 ? L + (0 - a0) / (a1 - a0) * pw : null, zy = b0 < 0 && b1 > 0 ? T + ph - (0 - b0) / (b1 - b0) * ph : null;
+                        g.strokeStyle = '#dddcd8'; g.beginPath();
+                        if (zx !== null) { g.moveTo(zx, T); g.lineTo(zx, T + ph); } if (zy !== null) { g.moveTo(L, zy); g.lineTo(L + pw, zy); } g.stroke();
+                        g.textBaseline = 'top'; g.textAlign = 'left'; g.fillText(tick(a0), L, T + ph + 5); g.textAlign = 'right'; g.fillText(tick(a1), L + pw, T + ph + 5);
+                        if (zx !== null && zx > L + 34 && zx < L + pw - 34) { g.textAlign = 'center'; g.fillText('0', zx, T + ph + 5); }
+                        g.textAlign = 'right'; g.textBaseline = 'bottom'; g.fillText(tick(b0), L - 6, T + ph); g.textBaseline = 'top'; g.fillText(tick(b1), L - 6, T);
+                        if (zy !== null && zy > T + 16 && zy < T + ph - 16) { g.textBaseline = 'middle'; g.fillText('0', L - 6, zy); }
+                        g.fillStyle = '#191919'; g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillText(P.xl[hov.i], L + pw / 2, H - 8);
+                        g.save(); g.translate(14, T + ph / 2); g.rotate(-Math.PI / 2); g.textBaseline = 'middle'; g.fillText(P.yl[hov.i], 0, 0); g.restore();
+                    }
+                    g.save(); g.beginPath(); g.rect(L, T, pw, ph); g.clip();
+                    const k = parseInt(el.slider.value), m = modeOf(), tr = el.trace.checked && !m, ex = 1e-6 * (x1 - x0), ey = 1e-6 * (y1 - y0);
+                    const inside = (x, y) => x >= x0 - ex && x <= x1 + ex && y >= y0 - ey && y <= y1 + ey;
+                    g.lineJoin = 'round'; g.lineCap = 'round';
+                    for (const C of P.curves) {
+                        g.strokeStyle = C.color; g.lineWidth = Math.max(1, 1.5 * C.lw); g.beginPath(); let pen = false;
+                        for (let q = 0; q < C.x.length; q++) { const x = C.x[q], y = C.y[q];
+                            if (x !== x || y !== y || !inside(x, y) || (tr && C.stamp.length && C.stamp[q] > k)) { pen = false; continue; }
+                            if (pen) g.lineTo(X(x), Y(y)); else g.moveTo(X(x), Y(y)); pen = true; }
+                        g.stroke();
+                    }
+                    const M = D.charts[hov.c];
+                    if (M && M.np && !m) for (let q = 0; q < M.np; q++) { const x = M.xs[k * M.np + q], y = M.ys[k * M.np + q];
+                        if (x !== x || !inside(x, y)) continue;
+                        g.beginPath(); g.arc(X(x), Y(y), 5, 0, 2 * Math.PI); g.fillStyle = '#111'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.stroke(); }
+                    g.restore();
+                };
+                const hide = () => { hov = null; pop.style.display = 'none'; };
+                cv.addEventListener('pointermove', (e) => {
+                    const h = e.buttons ? null : find(e); if (!h) { if (hov) hide(); return; }
+                    const changed = !hov || hov.c !== h.c || hov.i !== h.i; hov = h;
+                    let left = e.clientX + 22; if (left + W + 8 > window.innerWidth) left = e.clientX - W - 22;
+                    const top = Math.max(8, Math.min(window.innerHeight - H - 8, e.clientY - H / 2));
+                    pop.style.left = left + 'px'; pop.style.top = top + 'px';
+                    if (changed) { pop.style.display = 'block'; draw(); }
+                });
+                cv.addEventListener('pointerleave', hide); window.addEventListener('scroll', hide, true);
+                hoverRedraw = draw;
+                if (hash.has('hover')) { const [c, i] = hash.get('hover').split(',').map(x => parseInt(x) - 1);     // #hover=chart,region: the pop-up shown from the start
+                    if (D.picks[c] && i >= 0 && i < D.picks[c].n) { hov = {c, i}; Object.assign(pop.style, { left: '40px', top: '150px', display: 'block' }); draw(); } }
             })();
             el.stepsel.onchange = () => {              // restrict the slider to one load step
                 stop(); const i = parseInt(el.stepsel.value), r = i < 0 ? [0, D.nf - 1] : D.steps[i];
