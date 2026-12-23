@@ -18,10 +18,12 @@ module ShowMeFEA
 
 using Makie, Bonito, GeometryBasics, Colors, Printf, LinearAlgebra, Statistics
 import WGLMakie, GLMakie
+import Sockets
 
 export ShellPart, ShellModel, FieldDef, Frame, Overlay, Chart, Mode, VizData
 export curve, hline, vline, arrow_points, arc_points
 export viewer_app, serve_viewer, export_viewer, render_image, nframes, nodal_displacements
+export export_large_viewer, serve_large_viewer, ModelTree, TreeItem, BCSet, ConstraintSet, ConnectorSet
 
 const NBANDS = 12
 const QNAN = typemax(UInt16)                  # quantized "no value"
@@ -35,6 +37,7 @@ include("model.jl")
 include("geometry.jl")
 include("scene.jl")
 include("app.jl")
+include("large.jl")          # large-model viewer: data in separate binary files (additions only)
 
 """
     nodal_displacements(dh, u, field = :u) -> 3 × nnodes Matrix{Float32}
