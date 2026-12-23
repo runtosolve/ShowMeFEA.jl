@@ -59,3 +59,55 @@ dh = DofHandler(grid); add!(dh, :u, Lagrange{RefQuadrilateral,1}()^2); close!(dh
 u = zeros(ndofs(dh)); u[1:2] .= (0.5, -0.5)
 d = nodal_displacements(dh, u, :u)
 @test size(d) == (3, 9) && d[1, grid.cells[1].nodes[1]] == 0.5f0 && d[2, grid.cells[1].nodes[1]] == -0.5f0
+
+# large-model viewer: binary data folder + static page, served locally
+import Sockets
+patch = Overlay("Patch", :triangles, [1, 2, 5, 1, 5, 4], fill(0.0, 3, 6); color = :orange)   # a filled surface on the plate
+ld = export_large_viewer(joinpath(mktempdir(), "large"), model, frames; fields, overlays = [load, bolts, patch], title = "large test", field = :uz)
+dd = joinpath(ld, "data")
+@test isfile(joinpath(ld, "index.html")) && isfile(joinpath(dd, "manifest.json"))
+@test filesize(joinpath(dd, "nodes.bin")) == 4 * 3 * 12
+tris = reinterpret(UInt32, read(joinpath(dd, "tris.bin")))
+@test length(tris) == 3 * (2 * 4 + 4) && maximum(tris) == 11              # 4 quads → 8 triangles, 4 triangles; 0-based
+@test reinterpret(UInt32, read(joinpath(dd, "tricell.bin"))) == UInt32[0, 0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 7]
+@test reinterpret(Float32, read(joinpath(dd, "f00006_u.bin"))) == vec(frames[6].disp)   # all frames, none dropped
+@test isnan(reinterpret(Float32, read(joinpath(dd, "f00003_fld2.bin")))[1])            # peeq: NaN on the plate
+@test filesize(joinpath(dd, "f00001_fld3.bin")) == 4 * 12                                # uz per node
+@test isfile(joinpath(dd, "ov1_off_f00006.bin")) && isfile(joinpath(dd, "ov2_off.bin"))   # per-frame and static overlays
+@test reinterpret(UInt32, read(joinpath(dd, "ov2_anchor.bin"))) == UInt32[0, 2, 6, 8]
+@test reinterpret(UInt32, read(joinpath(dd, "ov3_anchor.bin"))) == UInt32[0, 1, 4, 0, 4, 3] && filesize(joinpath(dd, "ov3_color.bin")) == 24
+man = read(joinpath(dd, "manifest.json"), String)
+@test occursin("\"format\":\"ShowMeFEA-large\"", man) && occursin("\"field\":2", man) && occursin("\"location\":\"cell\"", man) &&
+      occursin("\"location\":\"node\"", man) && occursin("F = 6 kip", man) && occursin("\"ntris\":12", man)
+@test_throws ArgumentError export_large_viewer(joinpath(mktempdir(), "bad"), model, [Frame(zeros(3, 12); fields = Dict(:a => zeros(5)))])
+srv = serve_large_viewer(ld; port = 8659, open = false)
+function http_get(path)
+    s = Sockets.connect(Sockets.ip"127.0.0.1", 8659)
+    write(s, "GET $path HTTP/1.1\r\nHost: x\r\n\r\n"); r = read(s); close(s); return r
+end
+resp = http_get("/data/nodes.bin")
+@test startswith(String(resp[1:15]), "HTTP/1.1 200") && resp[end-143:end] == read(joinpath(dd, "nodes.bin"))
+@test startswith(String(http_get("/")), "HTTP/1.1 200 OK\r\nContent-Type: text/html")
+@test startswith(String(http_get("/../Project.toml")), "HTTP/1.1 404")
+close(srv)
+@test reinterpret(Float32, read(joinpath(dd, "cellthick.bin"))) == Float32[fill(0.1, 4); fill(0.05, 4)]   # shell thickness per element
+
+# large-model viewer: model tree (materials, BCs, constraints, fasteners)
+tree = ModelTree(; info = ["Units" => "kip, in"], parts = [TreeItem("Plate part"; props = ["Elements" => 4], parts = ["a"])],
+    materials = [TreeItem("Steel"; props = ["E" => 29000.0, "Fy" => 50], curve = (x = [0, 0.1], y = [50, 60], xlabel = "εp", ylabel = "σ"), parts = ["a"])],
+    behaviors = [TreeItem("Screw"; props = ["K" => 30.0])],
+    bcs = [BCSet("Fixed", [1, 2], 1:6), BCSet("Sym", [3], [5, 1, 1])],
+    constraints = [ConstraintSet("Tie", "tie", [4, 5], [6, 6])],
+    connectors = [ConnectorSet("Screws", "Screw", [1, 2], [7, 8]; ids = [101, 102])])
+lt = export_large_viewer(joinpath(mktempdir(), "tree"), model, frames; tree)
+dt = joinpath(lt, "data"); mt = read(joinpath(dt, "manifest.json"), String)
+@test reinterpret(UInt32, read(joinpath(dt, "bc1.bin"))) == UInt32[0, 1]
+@test reinterpret(UInt32, read(joinpath(dt, "bc2.bin"))) == UInt32[2]
+@test reinterpret(UInt32, read(joinpath(dt, "con1.bin"))) == UInt32[3, 5, 4, 5]
+@test reinterpret(UInt32, read(joinpath(dt, "fas1.bin"))) == UInt32[0, 6, 1, 7]
+@test reinterpret(Int32, read(joinpath(dt, "fas1_id.bin"))) == Int32[101, 102]
+@test occursin("\"dofs\":[1,5]", mt) && occursin("\"behavior\":\"Screw\"", mt) && occursin("[\"Fy\",\"50\"]", mt) &&
+      occursin("\"xlabel\":\"εp\"", mt) && occursin("\"Units\",\"kip, in\"", mt) && occursin("\"parts\":[{\"name\":\"Plate part\"", mt)
+@test_throws ArgumentError export_large_viewer(joinpath(mktempdir(), "t1"), model, frames; tree = ModelTree(; bcs = [BCSet("x", [99], [1])]))
+@test_throws ArgumentError export_large_viewer(joinpath(mktempdir(), "t2"), model, frames; tree = ModelTree(; bcs = [BCSet("x", [1], [7])]))
+@test_throws ArgumentError export_large_viewer(joinpath(mktempdir(), "t3"), model, frames; tree = ModelTree(; connectors = [ConnectorSet("x", "b", [1], [2]; ids = [1, 2])]))

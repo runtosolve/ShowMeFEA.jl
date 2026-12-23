@@ -9,7 +9,9 @@ displacements and the element or nodal fields into
   an X-Y-Z triad whose letters always face the reader,
   orthographic toggle and PNG export;
 * a **live page** served by Bonito/WGLMakie (`serve_viewer`);
-* **still images** rendered with GLMakie (`render_image`): ambient occlusion, anti-aliasing, colour bar, charts.
+* **still images** rendered with GLMakie (`render_image`): ambient occlusion, anti-aliasing, colour bar, charts;
+* a **large-model folder** (`export_large_viewer`, `serve_large_viewer`): a WebGL2 page and binary data files,
+  for models too big for one HTML file (see [Large models](#large-models-srclargejl)).
 
 Shells are drawn with their thickness (two surfaces offset by half the thickness along the nodal normals, free
 edges closed), so the "top" and "bottom" surface values of a shell can be shown on their own faces. All per-step
@@ -61,6 +63,52 @@ accepts an initial state in the URL hash (`#frame=12&field=peeq&scale=5&view=mz&
 With `using Ferrite`, `ShellModel(grid; thickness, fy, parts = ["Plate" => "plate_cells", ...])` builds the model
 from a `Grid` of `Triangle`/`Quadrilateral` cells and `nodal_displacements(dh, u, :u)` extracts the translations of a
 nodal vector field from a `DofHandler` solution.
+
+## Large models (`src/large.jl`)
+
+`export_viewer` puts all data inside one HTML file as text, and a browser cannot open a page beyond a few hundred
+MB (one JavaScript string is limited to ~537 M characters). For models of millions of elements, or many steps,
+`export_large_viewer` writes a folder instead: a small page (`index.html`, the same for every model) and `data/`
+with raw binary arrays (geometry once, then one file per step for displacements and each field). The page draws
+with plain WebGL2 (no libraries, no internet) and loads only the step on screen.
+
+```julia
+dir = export_large_viewer("my_model", model, frames; fields, overlays, title = "Plate", field = :vm)
+server = serve_large_viewer(dir)        # local web server on 127.0.0.1:8650, opens the browser; close(server) stops it
+```
+
+Without Julia, double-click `index.html` and choose (or drop) the model folder; the files are read on that
+computer only. The folder can be zipped and sent. It takes the same `ShellModel`, `Frame`s, `FieldDef`s and
+`Overlay`s as `VizData`, and keeps every frame. The page has:
+* steps (slider, play), the contour fields, "Part colours" and "Plain", min/max limits;
+* the deformation scale, feature edges or all element edges, an opacity slider (see-through shells, to look at the
+  beams, fasteners and constraints behind them), shell thickness (plates of the element thickness, × a
+  factor), views and perspective/parallel projection, a global X/Y/Z triad, a section plane;
+* a part list with a filter, overlays (each can be drawn "on top", seen through the shells), a click on an element for
+  its values, double-click to centre, the wheel zooms to the surface point under the cursor, and PNG export.
+
+An optional model tree (`tree = ModelTree(...)`) adds an Abaqus/CAE-style panel: model summary, parts, materials (with a
+curve such as the plastic table), sections, steps, loads, boundary conditions, constraints, fasteners and connector
+behaviors (with their backbone). Boundary conditions are drawn as symbols (a cone per restrained translation, a
+double cone per restrained rotation), constraints and fasteners as lines or dots; each set can be shown, hidden or
+drawn on top. A click on a tree item, or on a fastener in the model, highlights it and lists its properties. The Contour
+menu also has Abaqus-style colour codes: by part instance, part, material, section or load (from the `parts` named by
+those tree items), with a legend of the groups (`#field=material`, `apart`, `section`, `load`, `instances`).
+
+```julia
+tree = ModelTree(; info = ["Units" => "kip, in"],
+    materials  = [TreeItem("Steel"; props = ["E (ksi)" => 29000, "Fy (ksi)" => 50], curve = (x = εp, y = σ, xlabel = "εp", ylabel = "σ"), parts = ["plate"])],
+    behaviors  = [TreeItem("Screw"; props = ["K (kip/in)" => 30], curve = (x = slip, y = force))],
+    bcs        = [BCSet("Fixed base", base_nodes, 1:6)],                 # dofs 1–3 U1–U3, 4–6 UR1–UR3
+    constraints = [ConstraintSet("Tie", "tie", slave_nodes, slave_nodes)],
+    connectors = [ConnectorSet("Screws", "Screw", node_a, node_b; ids = labels)])
+export_large_viewer("my_model", model, frames; fields, tree)
+```
+
+Charts, buckling modes and the top/bottom surface fields of `export_viewer` are not in this page. The URL
+hash sets the start state: `#frame=3&field=vm&view=pz&scale=10&edges=mesh&persp=0&thick=1` (`field=parts` or `plain`;
+`target=x,y,z&zoom=10` for a close-up; `yaw=-150&pitch=14` (degrees) for the view direction; `opacity=0.4` for see-through shells; `sel=bc:0`, `mat:1`, `part:3`, `fasset:0`, `fas:0:17` or `model` selects a tree
+item, 0-based; `bc=1`, `con=1`, `fas=1` show all boundary conditions, constraints or fasteners, which start hidden; `=0` hides them).
 
 ## Notes
 

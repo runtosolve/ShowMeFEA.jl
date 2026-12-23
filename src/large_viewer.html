@@ -1,0 +1,1248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShowMeFEA large-model viewer</title>
+<style>
+:root { --ink:#0b0b0b; --muted:#52514e; --line:#e1e0d9; --ctl:#c3c2b7; --bg:#f9f9f7; --panel:#fcfcfb; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; }
+.smf { display: flex; flex-direction: column; height: 100vh; padding: 14px 18px 18px; gap: 10px; }
+h1 { font-size: 20px; font-weight: 600; margin: 0; }
+.sub { color: var(--muted); margin: -8px 0 0; }
+.sub:empty { display: none; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding: 8px 12px; background: var(--panel);
+       border: 1px solid var(--line); border-radius: 8px; }
+.bar label { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.bar .grp { display: flex; align-items: center; gap: 4px; }
+.bar .grp > span { color: var(--muted); font-size: 13px; margin-right: 2px; }
+select, input[type=number], input[type=text], button { font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--ctl);
+       border-radius: 5px; background: #fff; color: var(--ink); }
+input[type=number] { width: 72px; }
+button { cursor: pointer; min-width: 58px; }
+.bar .grp button, .side button { min-width: 0; }
+button:disabled { opacity: 0.45; cursor: default; }
+button:hover { border-color: var(--ink); }
+button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.bar button.ic { min-width: 0; padding: 1px; line-height: 0; background: transparent; border-color: transparent; border-radius: 3px; }
+.bar button.ic:hover { background: #fff; border-color: var(--ctl); }
+.bar button.ic svg { display: block; }
+.bar button.ic.on { background: #e4e3db; border-color: #9a998f; box-shadow: inset 1px 1px 2px rgba(0,0,0,0.18); }
+.bar .sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 4px; }
+input[type=range] { width: 300px; }
+.bar .step { flex: 1 1 320px; }
+.bar .step input { flex: 1; }
+.main { flex: 1; min-height: 0; display: flex; background: #fff; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.side { width: 270px; border-right: 1px solid var(--line); font-size: 13px; overflow-y: auto; padding-bottom: 10px; }
+.side details { border-bottom: 1px solid var(--line); }
+.side summary { font-weight: 600; padding: 7px 10px; cursor: pointer; display: flex; align-items: center; gap: 6px; user-select: none; }
+.side summary .cnt { color: var(--muted); font-weight: 400; font-size: 12px; }
+.side summary .hdb { margin-left: auto; display: flex; gap: 4px; align-items: center; font-weight: 400; white-space: nowrap; }
+.side summary button { font-size: 11px; padding: 1px 6px; }
+.side summary label { color: var(--muted); font-size: 11px; display: flex; align-items: center; gap: 2px; }
+.side .tn { cursor: pointer; border-radius: 4px; padding: 1px 4px; }
+.side .tn:hover { background: #f0efe9; }
+.side .tn.sel { background: var(--ink); color: #fff; }
+.side .list.parts { max-height: 38vh; }
+.side .hd { font-weight: 600; padding: 8px 10px 4px; display: flex; justify-content: space-between; align-items: center; }
+.side .hd button { font-size: 11px; padding: 1px 6px; }
+.side input[type=text] { margin: 2px 10px 6px; }
+.side .list { overflow-y: auto; padding: 0 6px 8px 10px; }
+.side .item { display: flex; align-items: center; gap: 6px; padding: 1px 0; white-space: nowrap; }
+.side .item span.n { overflow: hidden; text-overflow: ellipsis; }
+.side div.item > label.item { flex: 1; min-width: 0; }
+.side .top { margin-left: auto; color: var(--muted); font-size: 11px; display: flex; align-items: center; gap: 2px; flex: none; }
+.side .sw { width: 11px; height: 11px; border-radius: 2px; flex: none; border: 1px solid rgba(0,0,0,0.15); }
+.view { position: relative; flex: 1; min-width: 0; }
+canvas { display: block; width: 100%; height: 100%; outline: none; cursor: grab; }
+canvas.drag { cursor: grabbing; }
+.left { flex: 0 0 186px; padding: 14px 8px 0 14px; overflow-y: auto; overflow-x: hidden; }
+.right { width: 250px; border-left: 1px solid var(--line); overflow-y: auto; overflow-x: hidden; font-size: 12px; font-variant-numeric: tabular-nums; }
+.legend { font-size: 12px; font-variant-numeric: tabular-nums; }
+.detail { padding: 12px 12px 14px; }
+.dhint { color: var(--muted); padding: 12px; }
+.detail:not(:empty) + .dhint { display: none; }
+.boxsel { position: fixed; border: 1.5px dashed var(--ink); background: rgba(11,11,11,0.06); pointer-events: none; z-index: 20; display: none; }
+.detail:empty { display: none; }
+.detail h3 { font-size: 13px; margin: 0 0 2px; overflow-wrap: anywhere; }
+.detail .k { color: var(--muted); margin-bottom: 8px; }
+.detail table { border-collapse: collapse; width: 100%; }
+.detail td { padding: 2px 0; vertical-align: top; }
+.detail td:first-child { color: var(--muted); padding-right: 8px; white-space: nowrap; }
+.detail td:last-child { overflow-wrap: anywhere; }
+.detail svg { display: block; margin-top: 8px; }
+.detail .sub2 { font-weight: 600; margin: 10px 0 4px; }
+.legend .ttl { font-weight: 600; margin-bottom: 14px; max-width: 160px; }
+.legend .row { display: flex; align-items: flex-start; height: 22px; }
+.legend .sw { width: 30px; height: 22px; flex: none; border: 1px solid rgba(0,0,0,0.55); border-top-width: 0; }
+.legend .last { height: 0; }
+.legend .hd { font-weight: 600; margin-top: 16px; }
+.legend .crow { height: auto; min-height: 18px; cursor: pointer; overflow-wrap: anywhere; } .legend .crow:hover .lab { text-decoration: underline; }
+.legend .box { width: 22px; height: 18px; flex: none; }
+.legend .lab { margin-left: 7px; transform: translateY(-8px); }
+.legend .xtra { display: flex; align-items: center; gap: 7px; margin-top: 8px; }
+.legend .xtra .box { height: 14px; }
+.legend .note { color: var(--muted); margin-top: 12px; }
+.info { position: absolute; left: 10px; bottom: 8px; font-size: 12.5px; font-variant-numeric: tabular-nums; pointer-events: none;
+        background: rgba(255,255,255,0.82); padding: 3px 6px; border-radius: 4px; max-width: 70%; }
+.info:empty { display: none; }
+.pick { position: absolute; left: 10px; top: 8px; font-size: 12.5px; font-variant-numeric: tabular-nums; background: rgba(255,255,255,0.9);
+        border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; display: none; }
+.triad { position: absolute; right: 8px; top: 8px; width: 96px; height: 96px; pointer-events: none; }
+.busy { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: var(--ink); color: #fff; font-size: 12.5px;
+        padding: 3px 10px; border-radius: 12px; display: none; }
+.drop { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(249,249,247,0.96); z-index: 5; }
+.drop .card { border: 2px dashed var(--ctl); border-radius: 12px; padding: 32px 40px; text-align: center; max-width: 560px; background: #fff; }
+.drop .card h2 { margin: 0 0 8px; font-size: 18px; }
+.drop .card p { color: var(--muted); margin: 6px 0; }
+.drop.over .card { border-color: var(--ink); }
+.err { color: #b3261e; }
+.hint { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="smf">
+  <h1 id="title">ShowMeFEA</h1>
+  <div class="sub" id="sub"></div>
+  <div class="bar">
+    <label>Contour <select id="field"></select></label>
+    <label>min <input type="number" id="cmin" step="any"></label>
+    <label>max <input type="number" id="cmax" step="any"></label>
+    <button id="auto" title="limits from the data of this step">Auto</button>
+    <label class="step"><button id="play" title="play the steps">Play</button><input type="range" id="step" min="0" max="0" value="0"><span id="steplab" style="min-width:70px;color:var(--ink)"></span></label>
+    <label>Speed <select id="speed" title="playback speed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
+    <label>Deformation × <input type="number" id="scale" step="any" min="0"></label>
+    <div class="grp"><button id="reset" title="default view, fitted to the model">Reset</button><button id="boxz" title="drag a box over the model to zoom to it (or Shift + drag at any time); Esc cancels">Box zoom</button></div>
+    <label><input type="checkbox" id="medges">Mesh edges</label>
+    <label title="draw shells as plates of their thickness (× factor)"><input type="checkbox" id="thick">Shell thickness ×<input type="number" id="thickf" value="1" min="0" step="any" style="width:56px"></label>
+    <label title="opacity of the shells: lower it to see the joists, fasteners and constraints behind them">Opacity<input type="range" id="alpha" min="0.05" max="1" step="0.05" value="1" style="width:90px"><span id="alphalab">100%</span></label>
+  </div>
+  <div class="bar">
+    <div class="grp"><span>View</span><button class="ic" data-v="iso" title="Isometric view"></button><button class="ic" data-v="px" title="View from +X"></button><button class="ic" data-v="mx" title="View from −X"></button>
+      <button class="ic" data-v="py" title="View from +Y"></button><button class="ic" data-v="my" title="View from −Y"></button><button class="ic" data-v="pz" title="View from +Z"></button><button class="ic" data-v="mz" title="View from −Z"></button>
+      <span class="sep"></span><button class="ic" id="fit" title="Auto-fit: the whole model in the view"></button>
+      <span class="sep"></span><button class="ic" id="parallel" title="Parallel projection (perspective off)"></button><button class="ic on" id="persp" title="Perspective projection"></button></div>
+    <div class="grp"><span>Section</span><select id="clipax"><option value="">off</option><option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select>
+      <input type="range" id="clippos" min="0" max="1000" value="500" style="width:160px"><button id="clipflip" title="keep the other side">⇄</button></div>
+    <button id="png">PNG</button>
+    <span class="hint">Left-drag rotates, right-drag (or Ctrl + drag) pans, the wheel zooms to the point under the cursor. Shift + drag (or Box zoom) zooms to a box; click: values; double-click: centre; Esc cancels.</span>
+  </div>
+  <div class="main">
+    <div class="side" id="side">
+      <details open id="d-parts"><summary><span id="ptitle">Parts</span> <span class="cnt" id="pcnt"></span>
+        <span class="hdb"><button id="pall">all</button><button id="pnone">none</button></span></summary>
+        <input type="text" id="pfilter" placeholder="filter parts">
+        <div class="list parts" id="parts"></div></details>
+      <div id="tree"></div>
+      <details id="d-ov" style="display:none"><summary>Overlays</summary><div class="list" id="ovs"></div></details>
+    </div>
+    <div class="left"><div class="legend" id="legend"></div></div>
+    <div class="view">
+      <canvas id="cv" tabindex="0"></canvas>
+      <div class="info" id="info"></div>
+      <div class="pick" id="pick"></div>
+      <canvas class="triad" id="triad"></canvas>
+      <div class="busy" id="busy">loading…</div>
+      <div class="drop" id="drop"><div class="card">
+        <h2>Open a model</h2>
+        <p>Drop the model folder (the folder with <code>index.html</code>, or its <code>data</code> folder) here,</p>
+        <p><button id="pickdir">Choose folder…</button></p>
+        <p class="hint">The page reads the files on this computer only; nothing is uploaded. Served with
+          <code>serve_large_viewer(dir)</code> the data loads automatically.</p>
+        <p class="err" id="droperr"></p>
+        <input type="file" id="dirin" webkitdirectory directory multiple style="display:none">
+      </div></div>
+    </div>
+    <div class="right"><div class="detail" id="detail"></div><div class="dhint">Click an item in the model tree, a part or a fastener in the view to see its details here.</div></div>
+  </div>
+  <div class="boxsel" id="boxsel"></div>
+</div>
+<script>
+"use strict";
+// ================================================================================================
+// ShowMeFEA large-model viewer. Data: data/manifest.json + raw little-endian arrays (see src/large.jl).
+// ================================================================================================
+const $ = id => document.getElementById(id);
+const NB = 12, NOVAL = 3.0e38, NONE = 0xFFFFFFFF;
+let M = null, FILES = null;              // manifest; Map name → File when opened from disk
+const S = { frame: 0, alpha: 1, field: 0, scale: 1, lo: 0, hi: 1, edges: 'feature', persp: true, clipAx: -1, clipPos: 0.5, clipFlip: false,
+            partVis: [], ovVis: [], playing: null };
+
+// ---- data access ---------------------------------------------------------------------------------
+async function getBuf(name) {
+  if (FILES) { const f = FILES.get(name); if (!f) throw new Error('missing file ' + name); return await f.arrayBuffer(); }
+  const r = await fetch('data/' + name, { cache: 'no-cache' }); if (!r.ok) throw new Error('cannot load data/' + name + ' (' + r.status + ')');
+  return await r.arrayBuffer();
+}
+async function getJSON(name) {
+  if (FILES) { const f = FILES.get(name); if (!f) throw new Error('missing file ' + name); return JSON.parse(await f.text()); }
+  const r = await fetch('data/' + name, { cache: 'no-cache' }); if (!r.ok) throw new Error('cannot load data/' + name); return await r.json();
+}
+const f32 = b => new Float32Array(b), u32 = b => new Uint32Array(b), u8 = b => new Uint8Array(b);
+const tag = j => String(j + 1).padStart(5, '0');
+function busy(on, txt) { $('busy').style.display = on ? 'block' : 'none'; if (txt) $('busy').textContent = txt; }
+
+// ---- WebGL setup ---------------------------------------------------------------------------------
+const cv = $('cv');
+const gl = cv.getContext('webgl2', { antialias: true, preserveDrawingBuffer: true });
+if (!gl) { document.body.innerHTML = '<p style="padding:20px">This browser has no WebGL2.</p>'; throw new Error('no WebGL2'); }
+const MAXTEX = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), 8192);
+
+function compile(vs, fs) {
+  const mk = (t, s) => { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); return sh; };
+  const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name.replace('[0]', '')] = gl.getUniformLocation(p, a.name); }
+  return { p, u };
+}
+
+const HEAD = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D uX, uU, uP;     // node coordinates, node displacements (RGB32F), part data (RGBA32F: visible, fy)
+uniform int uWn, uWp;
+uniform float uScale; uniform mat4 uMVP;
+ivec2 tc(uint i, int w) { return ivec2(int(i % uint(w)), int(i / uint(w))); }
+vec3 nodePos(uint n) { ivec2 t = tc(n, uWn); return texelFetch(uX, t, 0).xyz + uScale * texelFetch(uU, t, 0).xyz; }
+`;
+const SURF_VS = HEAD + `
+uniform sampler2D uNV, uCV; uniform int uWc, uMode;
+layout(location = 0) in uvec3 a;  // node, cell, part
+layout(location = 1) in vec3 aOff; uniform float uThick;   // shell thickness: offset of this vertex from the mid-surface
+out vec3 vPos; out float vNode; flat out float vCell; flat out float vFy; flat out float vHl; flat out float vGrp; flat out uint vPart; flat out uint vId;
+void main() {
+  vec4 pp = texelFetch(uP, tc(a.z, uWp), 0);
+  if (pp.x < 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec3 p = nodePos(a.x) + uThick * aOff; vPos = p;
+  vNode = uMode == 1 ? texelFetch(uNV, tc(a.x, uWn), 0).x : 0.0;
+  vCell = uMode == 2 ? texelFetch(uCV, tc(a.y, uWc), 0).x : 0.0;
+  vFy = pp.y; vHl = pp.z; vGrp = pp.w; vPart = a.z; vId = a.y;
+  gl_Position = uMVP * vec4(p, 1.0);
+}`;
+const SURF_FS = `#version 300 es
+precision highp float; precision highp int;
+uniform int uMode, uYieldOn, uClipOn; uniform vec4 uClip; uniform vec3 uEye, uSolid, uYield, uNan; uniform vec3 uBands[12];
+uniform float uLo, uHi, uAlpha; uniform int uPick;
+in vec3 vPos; in float vNode; flat in float vCell; flat in float vFy; flat in float vHl; flat in float vGrp; flat in uint vPart; flat in uint vId;
+out vec4 o;
+vec3 hsv(float h, float s, float v) { vec3 k = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); return v * mix(vec3(1.0), k, s); }
+void main() {
+  if (uClipOn == 1 && dot(uClip.xyz, vPos) > uClip.w) discard;
+  if (uPick == 1) { uint id = vId + 1u; o = vec4(float(id & 255u), float((id >> 8) & 255u), float((id >> 16) & 255u), float((id >> 24) & 255u)) / 255.0; return; }
+  vec3 n = normalize(cross(dFdx(vPos), dFdy(vPos)));
+  float d = abs(dot(n, normalize(uEye - vPos)));
+  float sh = 0.55 + 0.45 * d;
+  vec3 c;
+  if (uMode == 0) c = uSolid;
+  else if (uMode == 3) { if (vGrp < -0.5) c = vec3(0.78, 0.79, 0.81);                 // colour code: packed 0xRRGGBB, -1: in no group
+    else { uint v = uint(vGrp + 0.5); c = vec3(float((v >> 16) & 255u), float((v >> 8) & 255u), float(v & 255u)) / 255.0; } }
+  else {
+    float v = uMode == 1 ? vNode : vCell;
+    if (v > 1.0e38) c = uNan;
+    else if (uYieldOn == 1 && v >= 0.995 * vFy) c = uYield;
+    else { int b = int(floor((v - uLo) / (uHi - uLo) * 12.0)); c = uBands[clamp(b, 0, 11)]; }
+  }
+  if (vHl > 0.5) c = mix(c, vec3(0.92, 0.16, 0.10), 0.6);          // selected in the model tree
+  o = vec4(c * sh, uAlpha);
+}`;
+const EDGE_VS = HEAD + `
+layout(location = 0) in uvec2 a;  // node, part
+out vec3 vPos; uniform vec3 uTow;    // edges pulled slightly towards the camera so they show on their own faces
+void main() {
+  if (texelFetch(uP, tc(a.y, uWp), 0).x < 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec3 p = nodePos(a.x); vPos = p; gl_Position = uMVP * vec4(p + uTow, 1.0);
+}`;
+const EDGE_FS = `#version 300 es
+precision highp float; uniform int uClipOn; uniform vec4 uClip; uniform vec4 uColor; in vec3 vPos; out vec4 o;
+void main() { if (uClipOn == 1 && dot(uClip.xyz, vPos) > uClip.w) discard; o = uColor; }`;
+// overlays: one instance per segment (or point), a screen-space quad of uWidth pixels
+const OV_VS = HEAD + `
+layout(location = 0) in uvec2 aA;       // anchors of the two ends (NONE: offset alone)
+layout(location = 1) in vec3 aOA; layout(location = 2) in vec3 aOB; layout(location = 3) in vec4 aCol;
+uniform vec2 uView; uniform float uWidth, uDot; uniform int uMarker;
+uniform vec3 uTow;     // shift towards the camera (world units): fasteners under or between sheets show at the sheet surface
+out vec3 vPos; out vec4 vCol;
+vec3 pt(uint an, vec3 off) { return an == 0xFFFFFFFFu ? off : nodePos(an) + off; }
+void main() {
+  int k = gl_VertexID; float t = (k == 1 || k == 2 || k == 4) ? 1.0 : 0.0; float s = (k == 2 || k == 4 || k == 5) ? 1.0 : -1.0;
+  vec3 pa = pt(aA.x, aOA) + uTow, pb = (uMarker == 1 ? pt(aA.x, aOA) : pt(aA.y, aOB)) + uTow;
+  vec4 ca = uMVP * vec4(pa, 1.0), cb = uMVP * vec4(pb, 1.0);
+  vec2 sa = ca.xy / ca.w * uView, sb = cb.xy / cb.w * uView;
+  vec2 dir = sb - sa; float L = length(dir); dir = L > 1e-6 ? dir / L : vec2(1.0, 0.0);
+  vec2 nrm = vec2(-dir.y, dir.x);
+  vec4 c = mix(ca, cb, t);
+  float w = L <= 2.0 ? max(uWidth, uDot) : uWidth;     // segments shorter than 2 px (fasteners seen end-on): a dot
+  vec2 off = nrm * s * w;
+  if (L <= 2.0) off += dir * (t * 2.0 - 1.0) * w;
+  c.xy += off / uView * c.w;
+  vPos = mix(pa, pb, t); vCol = aCol; gl_Position = c;
+}`;
+const OV_FS = `#version 300 es
+precision highp float; uniform int uClipOn; uniform vec4 uClip; in vec3 vPos; in vec4 vCol; out vec4 o;
+void main() { if (uClipOn == 1 && dot(uClip.xyz, vPos) > uClip.w) discard; o = vCol; }`;
+// overlays of kind 'triangles': a filled, shaded surface (consecutive point triples, one colour)
+const TRI_VS = HEAD + `
+layout(location = 0) in uint aA; layout(location = 1) in vec3 aO; out vec3 vPos;
+void main() { vec3 p = aA == 0xFFFFFFFFu ? aO : nodePos(aA) + aO; vPos = p; gl_Position = uMVP * vec4(p, 1.0); }`;
+const TRI_FS = `#version 300 es
+precision highp float; uniform int uClipOn; uniform vec4 uClip; uniform vec4 uColor; uniform vec3 uEye; in vec3 vPos; out vec4 o;
+void main() { if (uClipOn == 1 && dot(uClip.xyz, vPos) > uClip.w) discard;
+  vec3 n = normalize(cross(dFdx(vPos), dFdy(vPos))); float d = abs(dot(n, normalize(uEye - vPos)));
+  o = vec4(uColor.rgb * (0.55 + 0.45 * d), uColor.a); }`;
+
+const P_SURF = compile(SURF_VS, SURF_FS), P_EDGE = compile(EDGE_VS, EDGE_FS), P_OV = compile(OV_VS, OV_FS), P_TRI = compile(TRI_VS, TRI_FS);
+
+// textures: n values laid out row by row, w texels wide
+function texDims(n) { const w = Math.max(1, Math.min(MAXTEX, n)); return [w, Math.max(1, Math.ceil(n / w))]; }
+function makeTex(n, comps) {
+  const [w, h] = texDims(n); const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  const fmt = comps === 1 ? [gl.R32F, gl.RED] : comps === 3 ? [gl.RGB32F, gl.RGB] : [gl.RGBA32F, gl.RGBA];
+  gl.texImage2D(gl.TEXTURE_2D, 0, fmt[0], w, h, 0, fmt[1], gl.FLOAT, null);
+  for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
+  for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
+  return { t, w, h, comps, n, buf: new Float32Array(w * h * comps), fmt };
+}
+function upload(T, data) {
+  T.buf.fill(0); T.buf.set(data.length > T.buf.length ? data.subarray(0, T.buf.length) : data);
+  gl.bindTexture(gl.TEXTURE_2D, T.t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, T.w, T.h, T.fmt[1], gl.FLOAT, T.buf);
+}
+
+// ---- model state ---------------------------------------------------------------------------------
+const G = {};          // GPU objects and CPU copies
+async function loadModel() {
+  busy(true, 'loading geometry…');
+  M = await getJSON('manifest.json'); G.partIndex = null; G.codeMaps = {};
+  if (M.format !== 'ShowMeFEA-large') throw new Error('not a ShowMeFEA large-model folder');
+  document.title = M.title; $('title').textContent = M.title; $('sub').innerHTML = M.subtitle || '';
+  const nodes = f32(await getBuf('nodes.bin'));
+  const tris = u32(await getBuf('tris.bin')), tcell = u32(await getBuf('tricell.bin'));
+  G.x = nodes; G.tris = tris; G.tcell = tcell;
+  G.cellPart = new Uint32Array(M.ncells);
+  M.parts.forEach((p, i) => G.cellPart.fill(i, p.cell0, p.cell0 + p.ncells));
+  // surface vertices: (node, cell, part) per triangle corner
+  const nt = M.ntris, sv = new Uint32Array(nt * 9);
+  for (let t = 0; t < nt; t++) {
+    const c = tcell[t], p = G.cellPart[c];
+    for (let k = 0; k < 3; k++) { const o = 9 * t + 3 * k; sv[o] = tris[3 * t + k]; sv[o + 1] = c; sv[o + 2] = p; }
+  }
+  G.surf = vaoU(sv, 3); G.nsurf = nt * 3;
+  G.feat = await edgeVAO('feature'); G.mesh = null;
+  G.X = makeTex(M.nnodes, 3); upload(G.X, nodes);
+  G.U = makeTex(M.nnodes, 3); G.NV = makeTex(M.nnodes, 1); G.CV = makeTex(M.ncells, 1);
+  G.P = makeTex(M.parts.length, 4);
+  G.u = new Float32Array(3 * M.nnodes);
+  // overlays
+  G.ov = [];
+  for (let k = 0; k < M.overlays.length; k++) {
+    const o = M.overlays[k], anc = u32(await getBuf(`ov${k + 1}_anchor.bin`)), col = u8(await getBuf(`ov${k + 1}_color.bin`));
+    if (o.kind === 'triangles') {           // per-vertex anchors and offsets, plain (not instanced) triangles
+      const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+      const bA = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bA); gl.bufferData(gl.ARRAY_BUFFER, anc, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0); gl.vertexAttribIPointer(0, 1, gl.UNSIGNED_INT, 0, 0);
+      const bO = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bO); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(3 * o.npoints), gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+      gl.bindVertexArray(null);
+      const ov = { o, vao, bO, ni: o.npoints, tri: true, color: [col[0] / 255, col[1] / 255, col[2] / 255, col[3] / 255] };
+      if (o.static) { gl.bindBuffer(gl.ARRAY_BUFFER, bO); gl.bufferData(gl.ARRAY_BUFFER, f32(await getBuf(`ov${k + 1}_off.bin`)), gl.DYNAMIC_DRAW); }
+      G.ov.push(ov); continue;
+    }
+    const seg = o.kind === 'segments', ni = seg ? o.npoints / 2 : o.npoints;
+    const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+    const bA = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bA);
+    const A = new Uint32Array(2 * ni); for (let i = 0; i < ni; i++) { A[2 * i] = anc[seg ? 2 * i : i]; A[2 * i + 1] = anc[seg ? 2 * i + 1 : i]; }
+    gl.bufferData(gl.ARRAY_BUFFER, A, gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, 0, 0); gl.vertexAttribDivisor(0, 1);
+    const bO = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bO); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(3 * o.npoints), gl.DYNAMIC_DRAW);
+    const st = seg ? 24 : 12;
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, st, 0); gl.vertexAttribDivisor(1, 1);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, st, seg ? 12 : 0); gl.vertexAttribDivisor(2, 1);
+    const bC = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bC);
+    const C = new Uint8Array(4 * ni); for (let i = 0; i < ni; i++) for (let c = 0; c < 4; c++) C[4 * i + c] = col[4 * (seg ? 2 * i : i) + c];
+    gl.bufferData(gl.ARRAY_BUFFER, C, gl.STATIC_DRAW); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, 0, 0); gl.vertexAttribDivisor(3, 1);
+    gl.bindVertexArray(null);
+    const ov = { o, vao, bO, ni, loaded: -2 };
+    if (o.static) { gl.bindBuffer(gl.ARRAY_BUFFER, bO); gl.bufferData(gl.ARRAY_BUFFER, f32(await getBuf(`ov${k + 1}_off.bin`)), gl.DYNAMIC_DRAW); ov.loaded = -1; }
+    G.ov.push(ov);
+  }
+  S.partVis = M.parts.map(p => p.visible); S.ovVis = M.overlays.map(o => o.visible); S.ovTop = M.overlays.map(() => false);
+  S.thick = false; S.thickf = 1; G.thick = null;
+  await loadTree();
+  S.scale = M.default_scale; S.field = M.fields.length ? (M.field || 0) : -2; S.frame = M.frames.length - 1;
+  // optional start state in the address: #frame=3&field=vm|parts|plain&view=pz&scale=10&edges=mesh&persp=0&target=x,y,z&zoom=10 (frame from 0, as export_viewer)
+  const H = new URLSearchParams(location.hash.slice(1));
+  if (H.has("frame")) S.frame = Math.max(0, Math.min(M.frames.length - 1, parseInt(H.get("frame")) || 0));
+  if (H.get("persp") === "0") setPersp(false);
+  if (H.has('field')) { const f = H.get('field'), i = M.fields.findIndex(x => x.key === f);
+    const cc = colourCodes().find(c => c.key === f || (f === 'parts' && c.v === -1));
+    S.field = cc ? cc.v : f === 'plain' ? -2 : i >= 0 ? i : S.field; }   // field=instances|apart|material|section|load|plain|<field key>
+  if (H.has('scale')) S.scale = Math.max(0, +H.get('scale') || 0);
+  if (['feature', 'mesh', 'none'].includes(H.get('edges'))) S.edges = H.get('edges');
+  buildUI(); uploadParts(); fitView(); setView(H.get('view') || 'iso', false);
+  if (H.has("yaw")) C.yaw = +H.get("yaw") * Math.PI / 180 || 0; if (H.has("pitch")) C.pitch = +H.get("pitch") * Math.PI / 180 || 0;   // #yaw=-135&pitch=12 (degrees)
+  if (H.has("target")) { const t = H.get("target").split(",").map(Number); if (t.length === 3 && t.every(Number.isFinite)) C.target = t; }
+  if (+H.get("zoom") > 0) C.dist /= +H.get("zoom");
+  $('medges').checked = S.edges === 'mesh'; if (S.edges === 'mesh' && M.nmesh) G.mesh = await edgeVAO('mesh');
+  if (+H.get('thick') > 0) { S.thick = true; S.thickf = +H.get('thick'); await buildThick(); }    // #thick=1 (factor)
+  $('thick').checked = S.thick; $('thickf').value = S.thickf;
+  S.alpha = Math.min(1, Math.max(0.05, +(H.get('opacity') || 1) || 1)); $('alpha').value = S.alpha; $('alphalab').textContent = Math.round(S.alpha * 100) + '%';   // #opacity=0.4
+  await showFrame(S.frame, true);
+  for (const g of ["bc", "con", "fas"]) if (H.has(g) && $(g + "all")) { const m = $(g + "all"); m.checked = H.get(g) !== "0"; m.dispatchEvent(new Event("change")); }   // #bc=0 hides all BCs, #con=1 shows all constraints
+  if (H.has('sel')) {        // #sel=bc:0 | mat:1 | part:3 | fasset:0 | fas:0:17 (set, position) | model
+    const [t, a, b] = H.get('sel').split(':'), k = +a || 0;
+    if (t === 'fas' && G.fas[k] && +b < G.fas[k].n) select({ type: 'fas', k, i: +b, a: G.fas[k].pairs[2 * b], b: G.fas[k].pairs[2 * b + 1] });
+    else if (t) select(t === 'model' ? { type: 'model' } : { type: t, k });
+  }
+  busy(false);
+}
+function vaoU(data, comps) {
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribIPointer(0, comps, gl.UNSIGNED_INT, 0, 0); gl.bindVertexArray(null);
+  return vao;
+}
+async function edgeVAO(kind) {
+  const e = u32(await getBuf(kind + '_edges.bin')), ep = u32(await getBuf(kind + '_edgepart.bin'));
+  const ne = ep.length, v = new Uint32Array(4 * ne);
+  for (let i = 0; i < ne; i++) { v[4 * i] = e[2 * i]; v[4 * i + 1] = ep[i]; v[4 * i + 2] = e[2 * i + 1]; v[4 * i + 3] = ep[i]; }
+  // median length of (up to 20000 sampled) edges: edges fade out when they are only a few pixels long on screen
+  const step = Math.max(1, Math.floor(ne / 20000)), L = [];
+  for (let i = 0; i < ne; i += step) { const a = 3 * e[2 * i], b = 3 * e[2 * i + 1];
+    L.push(Math.hypot(G.x[a] - G.x[b], G.x[a + 1] - G.x[b + 1], G.x[a + 2] - G.x[b + 2])); }
+  L.sort((a, b) => a - b);
+  return { vao: vaoU(v, 2), n: 2 * ne, len: L.length ? L[L.length >> 1] : 0 };
+}
+function uploadParts() {
+  const a = new Float32Array(4 * M.parts.length);
+  M.parts.forEach((p, i) => { a[4 * i] = S.partVis[i] ? 1 : 0; a[4 * i + 1] = p.fy == null ? 3e38 : p.fy; a[4 * i + 2] = S.hl && S.hl.has(i) ? 1 : 0; const g = groupOf(i); a[4 * i + 3] = g < 0 ? -1 : parseInt(groupColor(S.field, g).slice(1), 16); });
+  upload(G.P, a);
+}
+
+// ---- frames and fields (loaded on demand, small cache) ----------------------------------------------
+const cache = new Map();
+async function cached(name, fn) {
+  if (cache.has(name)) { const v = cache.get(name); cache.delete(name); cache.set(name, v); return v; }
+  const v = fn(await getBuf(name)); cache.set(name, v);
+  let bytes = 0; for (const x of cache.values()) bytes += x.byteLength;
+  while (bytes > 400e6 && cache.size > 2) { const k = cache.keys().next().value; bytes -= cache.get(k).byteLength; cache.delete(k); }
+  return v;
+}
+function noval(a) { const b = new Float32Array(a.length); for (let i = 0; i < a.length; i++) b[i] = Number.isFinite(a[i]) ? a[i] : 3.0e38 * 1.001; return b; }
+let loadSeq = 0;
+async function showFrame(j, resetLimits) {
+  const seq = ++loadSeq; busy(true, 'loading step ' + (j + 1) + '…');
+  try {
+    const u = await cached(`f${tag(j)}_u.bin`, f32);
+    const F = M.fields[S.field];
+    const v = F ? await cached(`f${tag(j)}_${F.file}.bin`, b => noval(f32(b))) : null;
+    const ovs = [];
+    for (let k = 0; k < G.ov.length; k++) if (!G.ov[k].o.static) ovs.push([k, await cached(`ov${k + 1}_off_f${tag(j)}.bin`, f32)]);
+    if (seq !== loadSeq) return;
+    S.frame = j; G.u = u; upload(G.U, u);
+    let um = 0; for (let i = 0; i < u.length; i += 3) { const s = u[i] * u[i] + u[i + 1] * u[i + 1] + u[i + 2] * u[i + 2]; if (s > um) um = s; } G.umax = Math.sqrt(um);
+    if (F) upload(F.location === 'cell' ? G.CV : G.NV, v);
+    G.v = v; G.vr = null;
+    if (v) { let a = Infinity, b = -Infinity; for (let i = 0; i < v.length; i++) { const x = v[i]; if (x < 1e38) { if (x < a) a = x; if (x > b) b = x; } } G.vr = [a, b]; }
+    for (const [k, off] of ovs) { gl.bindBuffer(gl.ARRAY_BUFFER, G.ov[k].bO); gl.bufferData(gl.ARRAY_BUFFER, off, gl.DYNAMIC_DRAW); }
+    if (resetLimits) defaultLimits();
+    $('step').value = j; $('steplab').textContent = M.frames[j].label;
+    $('info').innerHTML = M.frames[j].info || '';
+    legend(); draw();
+  } catch (e) { $('info').innerHTML = '<span class="err">' + e.message + '</span>'; }
+  finally { if (seq === loadSeq) busy(false); }
+}
+function defaultLimits() {
+  const F = M.fields[S.field]; if (!F) return;
+  if (F.kind === 'div') { S.lo = -F.max; S.hi = F.max; } else { S.lo = Math.min(0, F.datamin); S.hi = F.max; }
+  if (!(S.hi > S.lo)) S.hi = S.lo + 1;
+  $('cmin').value = +S.lo.toPrecision(4); $('cmax').value = +S.hi.toPrecision(4);
+}
+function autoLimits() {
+  if (!G.v) return; let lo = Infinity, hi = -Infinity;
+  for (const x of G.v) if (x < 1e38) { if (x < lo) lo = x; if (x > hi) hi = x; }
+  if (!Number.isFinite(lo)) return;
+  const F = M.fields[S.field];
+  if (F.kind === 'div') { const m = Math.max(Math.abs(lo), Math.abs(hi)) || 1; S.lo = -m; S.hi = m; } else { S.lo = lo; S.hi = hi > lo ? hi : lo + 1; }
+  $('cmin').value = +S.lo.toPrecision(4); $('cmax').value = +S.hi.toPrecision(4); legend(); draw();
+}
+
+// ---- camera ------------------------------------------------------------------------------------------
+const C = { target: [0, 0, 0], dist: 1, yaw: 0.8, pitch: 0.5 };
+const UP = () => M.up === 'y' ? [0, 1, 0] : [0, 0, 1];
+const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add3 = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const mul3 = (a, s) => [a[0] * s, a[1] * s, a[2] * s], dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm3 = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+function basis() {             // horizontal axes h1, h2 and the up axis
+  return M.up === 'y' ? { h1: [1, 0, 0], h2: [0, 0, 1], up: [0, 1, 0] } : { h1: [1, 0, 0], h2: [0, 1, 0], up: [0, 0, 1] };
+}
+function eyeDir() {             // unit vector from the target to the eye
+  const B = basis(), cp = Math.cos(C.pitch), sp = Math.sin(C.pitch);
+  return add3(add3(mul3(B.h1, cp * Math.cos(C.yaw)), mul3(B.h2, cp * Math.sin(C.yaw))), mul3(B.up, sp));
+}
+const FOV = 30 * Math.PI / 180;
+function matrices() {
+  const w = cv.width, h = cv.height, asp = w / h, d = eyeDir(), eye = add3(C.target, mul3(d, C.dist));
+  const f = mul3(d, -1); let r = cross3(f, UP()); if (Math.hypot(...r) < 1e-9) r = cross3(f, basis().h2.map(x => -x)); r = norm3(r);
+  const u = cross3(r, f);
+  const V = [r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0, -dot3(r, eye), -dot3(u, eye), dot3(f, eye), 1];
+  // near/far fitted to the model's bounding box (padded by the drawn displacement): the depth buffer's precision
+  // goes to the model, not to empty space, so a joist 0.6 in under the deck stays under it on any GPU
+  const R = M.size || 1, pad = 0.02 * R + S.scale * (G.umax || 0);
+  let zmin = Infinity, zmax = -Infinity;
+  for (let i = 0; i < 8; i++) {
+    const p = [0, 1, 2].map(c => M.bbox[(i >> c) & 1][c]), z = dot3(sub3(p, eye), f);
+    zmin = Math.min(zmin, z); zmax = Math.max(zmax, z);
+  }
+  zmin -= pad; zmax += pad;
+  const near = Math.max(zmin, C.dist * 0.01, R * 1e-7), far = Math.max(zmax, near * 1.01);
+  let P;
+  if (S.persp) { const t = 1 / Math.tan(FOV / 2); P = [t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0]; }
+  else { const hh = C.dist * Math.tan(FOV / 2), ww = hh * asp, n2 = Math.min(zmin, far - 1e-6 * R);
+    P = [1 / ww, 0, 0, 0, 0, 1 / hh, 0, 0, 0, 0, -2 / (far - n2), 0, 0, 0, -(far + n2) / (far - n2), 1]; }
+  return { MVP: mat4mul(P, V), eye, r, u, f };
+}
+function mat4mul(a, b) { const o = new Array(16).fill(0); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) o[j * 4 + i] += a[k * 4 + i] * b[j * 4 + k]; return o; }
+function fitView() { C.target = M.center.slice(); C.dist = 1.15 * M.size / 2 / Math.tan(FOV / 2) + 0.5 * M.size; }
+// ---- view toolbar icons (Abaqus-like): the global triad as seen from each preset view, auto-fit, projection
+function dirFor(yaw, pitch) {
+  const B = basis(), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  return add3(add3(mul3(B.h1, cp * Math.cos(yaw)), mul3(B.h2, cp * Math.sin(yaw))), mul3(B.up, sp));
+}
+// Abaqus/CAE style: blue axes with arrow heads, red letters; a preset view shows the two axes in the screen plane
+// as an L, the isometric view the three axes; auto-fit four red arrows; projection as railway tracks
+const ABQ_BLUE = '#1b4fd8', ABQ_RED = '#e0161b';
+const ICON = (g) => '<svg width="22" height="22" viewBox="0 0 20 20" font-family="Arial, Helvetica, sans-serif">' + g + '</svg>';
+const fx = (v) => (+v).toFixed(2);
+function arrowSVG(x0, y0, x1, y1) {        // thin line with a small filled head at (x1, y1)
+  const len = Math.hypot(x1 - x0, y1 - y0) || 1, ux = (x1 - x0) / len, uy = (y1 - y0) / len, hx = x1 - 3 * ux, hy = y1 - 3 * uy;
+  return '<line x1="' + fx(x0) + '" y1="' + fx(y0) + '" x2="' + fx(hx) + '" y2="' + fx(hy) + '" stroke="' + ABQ_BLUE + '" stroke-width="1.1"/>' +
+    '<path d="M' + fx(x1) + ' ' + fx(y1) + 'L' + fx(hx - 1.5 * uy) + ' ' + fx(hy + 1.5 * ux) + 'L' + fx(hx + 1.5 * uy) + ' ' + fx(hy - 1.5 * ux) + 'Z" fill="' + ABQ_BLUE + '"/>';
+}
+const letterSVG = (x, y, n) => '<text x="' + fx(x) + '" y="' + fx(y) + '" fill="' + ABQ_RED + '" font-size="6.6" font-weight="700" text-anchor="middle">' + n + '</text>';
+function triadSVG(yaw, pitch, iso) {
+  const d = dirFor(yaw, pitch), f = mul3(d, -1); let r = cross3(f, UP()); if (Math.hypot(...r) < 1e-9) r = cross3(f, basis().h2.map(x => -x));
+  r = norm3(r); const u = cross3(r, f);
+  const ax = [['X', [1, 0, 0]], ['Y', [0, 1, 0]], ['Z', [0, 0, 1]]].map(([n, e]) => ({ n, x: dot3(e, r), y: -dot3(e, u) }));
+  let g = '';
+  if (iso) {                     // the three axes from one origin, letters just beyond the tips
+    const ox = 10, oy = 12.3, L = 6.8;
+    for (const q of ax) { const l = Math.hypot(q.x, q.y) || 1, x1 = ox + L * q.x / l, y1 = oy + L * q.y / l;
+      g += arrowSVG(ox, oy, x1, y1) + letterSVG(Math.min(18, Math.max(2, x1 + 2.4 * q.x / l)), Math.min(19.8, Math.max(5.6, y1 + 2.4 * q.y / l + 2.3)), q.n); }
+    return ICON(g);
+  }
+  // a preset view: the two axes in the screen plane as an L; the letter of the vertical axis beside its tip,
+  // the letter of the horizontal axis just above (or below) its end, both inside the L
+  const H = ax.reduce((p, q) => Math.abs(q.x) > Math.abs(p.x) ? q : p), V = ax.filter(q => q !== H).reduce((p, q) => Math.abs(q.y) > Math.abs(p.y) ? q : p);
+  const sx = Math.sign(H.x), sy = Math.sign(V.y), L = 14, ox = sx > 0 ? 3 : 17, oy = sy < 0 ? 17 : 3;
+  g += arrowSVG(ox, oy, ox + sx * L, oy) + arrowSVG(ox, oy, ox, oy + sy * L);
+  g += letterSVG(ox + sx * 4.2, sy < 0 ? oy - L + 5 : oy + L - 0.5, V.n);
+  g += letterSVG(ox + sx * (L - 2), sy < 0 ? oy - 2.6 : oy + 7.2, H.n);
+  return ICON(g);
+}
+const FIT_SVG = ICON([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => {
+  const x0 = 10 + 2 * sx, y0 = 10 + 2 * sy, x1 = 10 + 8 * sx, y1 = 10 + 8 * sy;
+  return '<line x1="' + x0 + '" y1="' + y0 + '" x2="' + (x1 - 2.5 * sx) + '" y2="' + (y1 - 2.5 * sy) + '" stroke="' + ABQ_RED + '" stroke-width="1.5"/>' +
+    '<path d="M' + x1 + ' ' + y1 + 'L' + (x1 - 4.2 * sx) + ' ' + y1 + 'L' + x1 + ' ' + (y1 - 4.2 * sy) + 'Z" fill="' + ABQ_RED + '"/>'; }).join(''));
+// railway tracks: parallel rails (parallel projection), rails converging to the horizon (perspective)
+const RAIL = '#555', TIE = '#a8742a';
+const PARALLEL_SVG = ICON([3, 6.5, 10, 13.5, 17].map(y => '<line x1="4" y1="' + y + '" x2="16" y2="' + y + '" stroke="' + TIE + '" stroke-width="1.3"/>').join('') +
+  '<line x1="6.8" y1="1.5" x2="6.8" y2="18.5" stroke="' + RAIL + '" stroke-width="1.3"/><line x1="13.2" y1="1.5" x2="13.2" y2="18.5" stroke="' + RAIL + '" stroke-width="1.3"/>');
+const PERSP_SVG = ICON([[18, 1], [13, 0.72], [9.2, 0.52], [6.2, 0.36], [3.8, 0.24]].map(([y, w]) => '<line x1="' + fx(10 - 8 * w) + '" y1="' + y + '" x2="' + fx(10 + 8 * w) + '" y2="' + y + '" stroke="' + TIE + '" stroke-width="' + fx(0.7 + 0.6 * w) + '"/>').join('') +
+  '<line x1="5" y1="19" x2="9.1" y2="1.5" stroke="' + RAIL + '" stroke-width="1.2"/><line x1="15" y1="19" x2="10.9" y2="1.5" stroke="' + RAIL + '" stroke-width="1.2"/>');
+function viewIcons() {
+  const V = viewAngles();
+  document.querySelectorAll('[data-v]').forEach(b => { const a = V[b.dataset.v]; if (a) b.innerHTML = triadSVG(a[0], a[1], b.dataset.v === 'iso'); });
+  $('fit').innerHTML = FIT_SVG; $('persp').innerHTML = PERSP_SVG; $('parallel').innerHTML = PARALLEL_SVG;
+}
+function setPersp(on) { S.persp = on; $('persp').classList.toggle('on', on); $('parallel').classList.toggle('on', !on); if (M) redraw(); }
+function viewAngles() {
+  return { iso: [Math.PI / 4, Math.asin(1 / Math.sqrt(3))],     // Abaqus/CAE iso: from +X, +Y, +Z
+           px: [0, 0], mx: [Math.PI, 0], pz: M.up === 'y' ? [Math.PI / 2, 0] : [0, 1.5707], mz: M.up === 'y' ? [-Math.PI / 2, 0] : [0, -1.5707],
+                  py: M.up === 'y' ? [-Math.PI / 2, 1.5707] : [Math.PI / 2, 0], my: M.up === 'y' ? [-Math.PI / 2, -1.5707] : [-Math.PI / 2, 0] };
+}
+function setView(v, redraw = true) {
+  const views = viewAngles();
+  [C.yaw, C.pitch] = views[v] || views.iso; fitView(); if (redraw) draw();
+}
+
+// ---- drawing ---------------------------------------------------------------------------------------
+function resize() {
+  const dpr = window.devicePixelRatio || 1, w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+}
+function hex2rgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; }
+function common(P, mx) {
+  gl.useProgram(P.p);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, G.X.t); gl.uniform1i(P.u.uX, 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.U.t); gl.uniform1i(P.u.uU, 1);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, G.P.t); gl.uniform1i(P.u.uP, 2);
+  gl.uniform1i(P.u.uWn, G.X.w); gl.uniform1i(P.u.uWp, G.P.w); gl.uniform1f(P.u.uScale, S.scale);
+  gl.uniformMatrix4fv(P.u.uMVP, false, mx.MVP);
+  const on = S.clipAx >= 0; gl.uniform1i(P.u.uClipOn, on ? 1 : 0);
+  if (on) { const lo = M.bbox[0][S.clipAx], hi = M.bbox[1][S.clipAx], pos = lo + S.clipPos * (hi - lo), n = [0, 0, 0]; n[S.clipAx] = S.clipFlip ? -1 : 1;
+    gl.uniform4f(P.u.uClip, n[0], n[1], n[2], S.clipFlip ? -pos : pos); }
+}
+function surfaceMode() { if (S.field === -1 || S.field <= -3) return 3; const F = M.fields[S.field]; return !F ? 0 : F.location === 'cell' ? 2 : 1; }
+function drawSurface(mx, pick) {
+  const P = P_SURF; common(P, mx);
+  const F = M.fields[S.field], mode = surfaceMode();
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, G.NV.t); gl.uniform1i(P.u.uNV, 3);
+  gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, G.CV.t); gl.uniform1i(P.u.uCV, 4);
+  gl.uniform1i(P.u.uWc, G.CV.w); gl.uniform1i(P.u.uMode, mode); gl.uniform1i(P.u.uPick, pick ? 1 : 0); gl.uniform1f(P.u.uAlpha, pick ? 1 : S.alpha);
+  gl.uniform1i(P.u.uYieldOn, F && F.yield ? 1 : 0);
+  gl.uniform3fv(P.u.uEye, mx.eye); gl.uniform3f(P.u.uSolid, 0.80, 0.82, 0.86);
+  gl.uniform3fv(P.u.uYield, hex2rgb(M.palette.yield)); gl.uniform3fv(P.u.uNan, hex2rgb(M.palette.nan));
+  const bands = (F && F.kind === 'div' ? M.palette.div : M.palette.seq).flatMap(hex2rgb);
+  gl.uniform3fv(P.u.uBands, bands); gl.uniform1f(P.u.uLo, S.lo); gl.uniform1f(P.u.uHi, S.hi);
+  if (S.thick && G.thick) { gl.uniform1f(P.u.uThick, S.thickf); gl.bindVertexArray(G.thick.vao); gl.drawArrays(gl.TRIANGLES, 0, G.thick.n); }
+  else { gl.uniform1f(P.u.uThick, 0); gl.bindVertexArray(G.surf); gl.vertexAttrib3f(1, 0, 0, 0); gl.drawArrays(gl.TRIANGLES, 0, G.nsurf); }
+}
+
+// ---- shell thickness: top and bottom surfaces at ±t/2 along the (per part) averaged nodal normals, closed
+// along the free edges of each part. Built once on request, streamed part by part into one GPU buffer.
+async function buildThick() {
+  busy(true, 'building shell thickness…'); await new Promise(r => setTimeout(r, 30));
+  let th = null; try { th = f32(await getBuf('cellthick.bin')); } catch (e) { th = null; }
+  const nn = M.nnodes, X = G.x, T = G.tris, TC = G.tcell;
+  const tOf = (c, p) => th ? th[c] : p.thickness || 0;
+  const plan = []; let total = 0;
+  for (const [i, p] of M.parts.entries()) {
+    let thick = false; for (let c = p.cell0; c < p.cell0 + p.ncells && !thick; c++) thick = tOf(c, p) > 0;
+    let bnd = null;
+    if (thick) {                       // boundary edges: triangle edges used once in the part (quad diagonals are used twice)
+      const m = new Map();
+      for (let t = p.tri0; t < p.tri0 + p.ntri; t++) for (let k = 0; k < 3; k++) {
+        const a = T[3 * t + k], b = T[3 * t + (k + 1) % 3], key = a < b ? a * nn + b : b * nn + a;
+        m.set(key, m.has(key) ? -1 : 3 * t + k);
+      }
+      const bl = []; for (const v of m.values()) if (v >= 0) bl.push(v);
+      bnd = Uint32Array.from(bl);
+    }
+    const nv = thick ? 6 * p.ntri + 6 * bnd.length : 3 * p.ntri;
+    plan.push({ p, i, thick, bnd, nv, at: total }); total += nv;
+  }
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const bU = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bU); gl.bufferData(gl.ARRAY_BUFFER, 12 * total, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribIPointer(0, 3, gl.UNSIGNED_INT, 0, 0);
+  const bO = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bO); gl.bufferData(gl.ARRAY_BUFFER, 12 * total, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+  const acc = new Float32Array(3 * nn);
+  for (const [q, pl] of plan.entries()) {
+    const { p, i, thick, bnd, nv } = pl, U = new Uint32Array(3 * nv), O = new Float32Array(3 * nv); let w = 0;
+    const put = (n, c, s, h) => { U[3 * w] = n; U[3 * w + 1] = c; U[3 * w + 2] = i;
+      O[3 * w] = s * h * acc[3 * n]; O[3 * w + 1] = s * h * acc[3 * n + 1]; O[3 * w + 2] = s * h * acc[3 * n + 2]; w++; };
+    if (!thick) { for (let t = p.tri0; t < p.tri0 + p.ntri; t++) for (let k = 0; k < 3; k++) put(T[3 * t + k], TC[t], 0, 0); }
+    else {
+      for (let t = p.tri0; t < p.tri0 + p.ntri; t++) {          // area-weighted nodal normals of this part
+        const a = 3 * T[3 * t], b = 3 * T[3 * t + 1], c = 3 * T[3 * t + 2];
+        const e1 = [X[b] - X[a], X[b + 1] - X[a + 1], X[b + 2] - X[a + 2]], e2 = [X[c] - X[a], X[c + 1] - X[a + 1], X[c + 2] - X[a + 2]];
+        const n = cross3(e1, e2);
+        for (const v of [a, b, c]) { acc[v] += n[0]; acc[v + 1] += n[1]; acc[v + 2] += n[2]; }
+      }
+      for (let t = p.tri0; t < p.tri0 + p.ntri; t++) for (let k = 0; k < 3; k++) {
+        const v = 3 * T[3 * t + k], l = Math.hypot(acc[v], acc[v + 1], acc[v + 2]);
+        if (l > 0 && Math.abs(l - 1) > 1e-6) { acc[v] /= l; acc[v + 1] /= l; acc[v + 2] /= l; }
+      }
+      for (const s of [1, -1]) for (let t = p.tri0; t < p.tri0 + p.ntri; t++) {
+        const h = tOf(TC[t], p) / 2; for (let k = 0; k < 3; k++) put(T[3 * t + k], TC[t], s, h);
+      }
+      for (const e of bnd) {                                     // side faces along the free edges
+        const t = Math.floor(e / 3), k = e % 3, a = T[3 * t + k], b = T[3 * t + (k + 1) % 3], c = TC[t], h = tOf(c, p) / 2;
+        put(a, c, 1, h); put(b, c, 1, h); put(b, c, -1, h); put(a, c, 1, h); put(b, c, -1, h); put(a, c, -1, h);
+      }
+      for (let t = p.tri0; t < p.tri0 + p.ntri; t++) for (let k = 0; k < 3; k++) { const v = 3 * T[3 * t + k]; acc[v] = acc[v + 1] = acc[v + 2] = 0; }
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, bU); gl.bufferSubData(gl.ARRAY_BUFFER, 12 * pl.at, U);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bO); gl.bufferSubData(gl.ARRAY_BUFFER, 12 * pl.at, O);
+    if (q % 40 === 39) { busy(true, `building shell thickness… ${Math.round(100 * q / plan.length)} %`); await new Promise(r => setTimeout(r, 0)); }
+  }
+  G.thick = { vao, n: total, th }; busy(false);
+}
+function draw() {
+  if (!M) return;
+  resize(); gl.viewport(0, 0, cv.width, cv.height);
+  gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+  const mx = matrices();
+  // Shells are drawn at their true depth (no slope-scaled polygon offset: at low viewing angles it pushed the deck
+  // back by inches and the joists 0.6 in below showed through); the edges are pulled towards the camera instead.
+  // Opacity < 1: the beams and other overlays first, then the shells blended over them without writing depth, so
+  // the joists, fasteners and constraints behind the shells stay visible.
+  if (S.alpha >= 0.999) { drawSurface(mx, false); drawEdges(mx); drawOverlays(mx); }
+  else {
+    drawOverlays(mx);
+    gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+    drawSurface(mx, false);
+    gl.depthMask(true); gl.disable(gl.BLEND);
+    drawEdges(mx);
+  }
+  gl.enable(gl.DEPTH_TEST);
+  drawTree(mx);
+  gl.bindVertexArray(null);
+  drawTriad(mx);
+}
+function drawEdges(mx) {
+  const E = S.edges === 'feature' ? G.feat : S.edges === 'mesh' ? G.mesh : null;
+  if (!E) return;
+  common(P_EDGE, mx);
+  const px = E.len / (2 * C.dist * Math.tan(FOV / 2) / cv.height);          // typical edge length in pixels
+  const al = Math.max(0.05, Math.min(1, px / 14)) * (S.edges === "mesh" ? 0.55 : 0.9) * S.alpha;
+  const t = mul3(eyeDir(), 5e-4 * C.dist + (S.thick ? 0.5 * S.thickf * M.parts.reduce((a, p) => Math.max(a, +p.thickness || 0), 0) : 0));
+  gl.uniform3f(P_EDGE.u.uTow, t[0], t[1], t[2]);
+  gl.uniform4f(P_EDGE.u.uColor, 0.12, 0.12, 0.12, al);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(E.vao); gl.drawArrays(gl.LINES, 0, E.n); gl.disable(gl.BLEND);
+}
+function drawOverlays(mx) {
+  const dpr = window.devicePixelRatio || 1;
+  for (let k = 0; k < G.ov.length; k++) {
+    const ov = G.ov[k]; if (!S.ovVis[k]) continue;
+    if (ov.o.requires > 0 && !S.partVis[ov.o.requires - 1]) continue;
+    if (S.ovTop[k]) gl.disable(gl.DEPTH_TEST); else gl.enable(gl.DEPTH_TEST);     // "on top": seen through the shells
+    if (ov.tri) { common(P_TRI, mx); gl.uniform4fv(P_TRI.u.uColor, ov.color); gl.uniform3fv(P_TRI.u.uEye, mx.eye);
+      const blend = ov.color[3] < 1; if (blend) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); }
+      gl.bindVertexArray(ov.vao); gl.drawArrays(gl.TRIANGLES, 0, ov.ni); if (blend) gl.disable(gl.BLEND); continue; }
+    common(P_OV, mx); gl.uniform2f(P_OV.u.uView, cv.width / 2, cv.height / 2);
+    // Depth-tested lines are pushed back from the camera. A line is a screen-space strip at the depth of its centre;
+    // seen at a low angle, a floor/deck changes depth by (pixel size / sin(pitch)) per pixel, so the strip's edge
+    // pixels would beat the deck above a beam (a joist 0.6 in under the deck). The push covers the strip's half
+    // width (+2 px) at that gradient; true 3-D beam profiles will make this unnecessary.
+    const half = Math.max(1, ov.o.linewidth) / 2, pix = 2 * C.dist * Math.tan(FOV / 2) / cv.height;
+    const push = S.ovTop[k] ? 0 : -(half + 2) * pix / Math.max(Math.abs(Math.sin(C.pitch)), 0.1), pv = mul3(eyeDir(), push);
+    gl.uniform3f(P_OV.u.uTow, pv[0], pv[1], pv[2]);
+    const mk = ov.o.kind === 'markers';
+    gl.uniform1f(P_OV.u.uWidth, (mk ? 3 : Math.max(1, ov.o.linewidth) / 2) * dpr); gl.uniform1i(P_OV.u.uMarker, mk ? 1 : 0);
+    gl.uniform1f(P_OV.u.uDot, 3.5 * dpr);
+    gl.bindVertexArray(ov.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, ov.ni);
+  }
+  gl.enable(gl.DEPTH_TEST);
+}
+
+// ---- global axis triad (top right of the view), like Abaqus / AutoCAD ----------------------------------------
+function drawTriad(mx) {
+  const c = $('triad'), dpr = window.devicePixelRatio || 1, S0 = 96;
+  if (c.width !== Math.round(S0 * dpr)) { c.width = c.height = Math.round(S0 * dpr); }
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, S0, S0);
+  const ax = [['X', [1, 0, 0], '#d0312d'], ['Y', [0, 1, 0], '#2e9e44'], ['Z', [0, 0, 1], '#2862c9']]
+    .map(([n, v, col]) => ({ n, col, x: dot3(v, mx.r), y: dot3(v, mx.u), z: dot3(v, mx.f) }))
+    .sort((a, b) => b.z - a.z);                          // the axis pointing away from the viewer first
+  const cx = 48, cy = 48, L = 28;
+  g.lineCap = 'round'; g.font = '600 12px "Segoe UI", Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const a of ax) {
+    const ex = cx + L * a.x, ey = cy - L * a.y, len = Math.hypot(ex - cx, ey - cy);
+    g.strokeStyle = g.fillStyle = a.col; g.lineWidth = 2.5; g.beginPath(); g.moveTo(cx, cy); g.lineTo(ex, ey); g.stroke();
+    if (len > 5) { const ux = (ex - cx) / len, uy = (ey - cy) / len;
+      g.beginPath(); g.moveTo(ex + 3 * ux, ey + 3 * uy); g.lineTo(ex - 5 * ux + 4 * uy, ey - 5 * uy - 4 * ux); g.lineTo(ex - 5 * ux - 4 * uy, ey - 5 * uy + 4 * ux); g.closePath(); g.fill(); }
+    g.fillText(a.n, cx + (L + 12) * a.x, cy - (L + 12) * a.y);
+  }
+  g.fillStyle = '#333'; g.beginPath(); g.arc(cx, cy, 2.5, 0, 2 * Math.PI); g.fill();
+}
+let raf = 0; function redraw() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); }
+window.addEventListener('resize', redraw);
+
+// ---- model tree (Abaqus-style): boundary conditions, constraints, fasteners, materials, sections, steps, loads ----------
+// BC symbols: one instance per (node, restrained dof), a screen-space cone along the dof axis (translations) or a
+// double cone (rotations), constant size in pixels
+const GLYPH_VS = HEAD + `
+layout(location = 0) in uvec2 aI;          // node, dof (0-5)
+uniform vec2 uView; uniform float uSize, uStep; uniform vec4 uColU, uColR;
+out vec3 vPos; out vec4 vCol;
+void main() {
+  int k = gl_VertexID, tri = k / 3, v = k - 3 * (k / 3);
+  uint d = aI.y; bool rot = d >= 3u; uint a = d % 3u;
+  vec3 ax = a == 0u ? vec3(1.0, 0.0, 0.0) : a == 1u ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+  vec3 p = nodePos(aI.x);
+  vec4 c0 = uMVP * vec4(p, 1.0), c1 = uMVP * vec4(p + uStep * ax, 1.0);
+  vec2 dir = c1.xy / c1.w * uView - c0.xy / c0.w * uView; float L = length(dir);
+  dir = L > 1e-4 ? dir / L : vec2(0.0, 1.0);
+  vec2 nrm = vec2(-dir.y, dir.x);
+  float S = uSize, len = rot ? 0.55 * S : S, off = rot ? (tri == 1 ? 1.65 * S : 1.1 * S) : 0.0, wd = (rot ? 0.36 : 0.42) * S;   // double cones beyond the cone
+  vec2 q = vec2(0.0);
+  if (!(tri == 1 && !rot)) q = v == 0 ? -dir * off : -dir * (off + len) + nrm * (v == 1 ? wd : -wd);
+  vec4 c = c0; c.xy += q / uView * c.w; c.z -= 0.002 * c.w;
+  vPos = p; vCol = rot ? uColR : uColU; gl_Position = c;
+}`;
+const P_GLY = compile(GLYPH_VS, OV_FS);
+const SEL = [0.98, 0.78, 0.05], CON_COL = ['#7b3294', '#008837', '#e66101', '#5e3c99', '#a6611a', '#0571b0'];
+function segVAO(pairs) {          // instanced (uvec2) pairs: node pairs, or (node, dof) for the BC symbols
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, pairs, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, 0, 0); gl.vertexAttribDivisor(0, 1);
+  gl.bindVertexArray(null); return { vao, buf: b };
+}
+async function loadTree() {
+  const T = M.tree || {}; G.bc = []; G.con = []; G.fas = [];
+  for (const [k, b] of (T.bcs || []).entries()) {
+    const nodes = u32(await getBuf(`bc${k + 1}.bin`)), inst = new Uint32Array(2 * nodes.length * b.dofs.length); let w = 0;
+    for (const n of nodes) for (const d of b.dofs) { inst[w++] = n; inst[w++] = d - 1; }
+    G.bc.push({ b, nodes, ...segVAO(inst), n: inst.length / 2 });
+  }
+  for (const [k, c] of (T.constraints || []).entries()) { const p = u32(await getBuf(`con${k + 1}.bin`)); G.con.push({ c, pairs: p, ...segVAO(p), n: p.length / 2, col: hex2rgb(CON_COL[k % CON_COL.length]) }); }
+  for (const [k, f] of (T.connectors || []).entries()) {
+    const p = u32(await getBuf(`fas${k + 1}.bin`)), ids = new Int32Array(await getBuf(`fas${k + 1}_id.bin`));
+    G.fas.push({ f, pairs: p, ids, ...segVAO(p), n: p.length / 2, col: hex2rgb(f.color) });
+  }
+  G.selSeg = segVAO(new Uint32Array(2));
+  S.bcVis = G.bc.map(() => false); S.conVis = G.con.map(() => false); S.fasVis = G.fas.map(() => false);   // off at start: the tree (or #bc=1, #fas=1) turns them on
+  S.bcTop = true; S.conTop = false; S.fasTop = false; S.sel = null; S.hl = new Set();
+  G.partIndex = new Map(M.parts.map((p, i) => [p.name, i])); G.codeMaps = {};
+}
+// tow: shift towards the camera so that fasteners and ties, which sit under or between sheets, show at the sheet
+// surface at any zoom (a small fraction of the view distance, plus half the drawn shell thickness); end: a dot at node a
+function towVec() {
+  const tmax = S.thick ? M.parts.reduce((a, p) => Math.max(a, +p.thickness || 0), 0) : 0;
+  return mul3(eyeDir(), 0.004 * C.dist + (S.thick ? 0.5 * S.thickf * tmax : 0));
+}
+function drawSegs(mx, g, n, col, w, dot, top, tow = false, end = false) {
+  const dpr = window.devicePixelRatio || 1;
+  if (top) gl.disable(gl.DEPTH_TEST); else gl.enable(gl.DEPTH_TEST);
+  common(P_OV, mx); gl.uniform2f(P_OV.u.uView, cv.width / 2, cv.height / 2);
+  const t = tow && !top ? towVec() : [0, 0, 0]; gl.uniform3f(P_OV.u.uTow, t[0], t[1], t[2]);
+  gl.uniform1f(P_OV.u.uWidth, w / 2 * dpr); gl.uniform1f(P_OV.u.uDot, dot * dpr); gl.uniform1i(P_OV.u.uMarker, end ? 1 : 0);
+  gl.bindVertexArray(g.vao); gl.vertexAttrib3f(1, 0, 0, 0); gl.vertexAttrib3f(2, 0, 0, 0); gl.vertexAttrib4f(3, col[0], col[1], col[2], 1);
+  gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, n); gl.enable(gl.DEPTH_TEST);
+}
+const isSel = (type, k) => S.sel && S.sel.type === type && S.sel.k === k;
+function drawTree(mx) {
+  if (!G.bc) return;
+  // unselected sets first; the selected one last, on top, with a dark outline so it reads over any field colour
+  const HALO = [0.1, 0.1, 0.1];
+  G.con.forEach((g, k) => { if (S.conVis[k] && !isSel('con', k)) drawSegs(mx, g, g.n, g.col, 2, 3, S.conTop, true); });
+  G.fas.forEach((g, k) => { if (S.fasVis[k] && !isSel('fasset', k)) {
+    drawSegs(mx, g, g.n, g.col, 2, 3.5, S.fasTop, true);                 // the fastener line (deck node a to node b)
+    drawSegs(mx, g, g.n, g.col, 4, 4, S.fasTop, true, true);             // and a dot at node a, on the sheet
+  } });
+  for (const [type, arr] of [['con', G.con], ['fasset', G.fas]]) arr.forEach((g, k) => {
+    if (!isSel(type, k)) return;
+    drawSegs(mx, g, g.n, HALO, 5, 8, true); drawSegs(mx, g, g.n, SEL, 3, 6, true);
+  });
+  if (G.bc.length) {
+    const dpr = window.devicePixelRatio || 1;
+    common(P_GLY, mx); gl.uniform2f(P_GLY.u.uView, cv.width / 2, cv.height / 2); gl.uniform1f(P_GLY.u.uStep, C.dist * 0.01);
+    const glyphs = (g, size, cu, cr, top) => {
+      gl.uniform1f(P_GLY.u.uSize, size * dpr); gl.uniform4fv(P_GLY.u.uColU, cu); gl.uniform4fv(P_GLY.u.uColR, cr);
+      if (top) gl.disable(gl.DEPTH_TEST); else gl.enable(gl.DEPTH_TEST);
+      gl.bindVertexArray(g.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, g.n);
+    };
+    G.bc.forEach((g, k) => { if (S.bcVis[k] && !isSel('bc', k)) glyphs(g, 11, [0.93, 0.45, 0.05, 1], [0.15, 0.35, 0.85, 1], S.bcTop); });
+    G.bc.forEach((g, k) => { if (isSel('bc', k)) { glyphs(g, 19, [...HALO, 1], [...HALO, 1], true); glyphs(g, 15, [...SEL, 1], [...SEL, 1], true); } });
+    gl.enable(gl.DEPTH_TEST);
+  }
+  if (S.sel && S.sel.type === 'fas') { drawSegs(mx, G.selSeg, 1, HALO, 7, 12, true); drawSegs(mx, G.selSeg, 1, SEL, 4, 8, true); }
+}
+
+// the tree panel
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const DOFN = ['U1', 'U2', 'U3', 'UR1', 'UR2', 'UR3'];
+function treeUI() {
+  const T = M.tree || {}, box = $('tree'), dp = $('d-parts'); $('side').insertBefore(dp, box); box.innerHTML = '';
+  const sec = (title, n, open, hdb) => { const d = document.createElement('details'); d.open = !!open;
+    d.innerHTML = `<summary>${title} <span class="cnt">${n}</span>${hdb ? `<span class="hdb">${hdb}</span>` : ''}</summary><div class="list"></div>`;
+    box.appendChild(d); return d.querySelector('.list'); };
+  const node = (list, html, label, s, check) => {
+    const r = document.createElement('div'); r.className = 'item';
+    let cb = null;
+    if (check) { cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = check.on; cb.onchange = e => { check.set(e.target.checked); check.after && check.after(); redraw(); }; r.appendChild(cb); }
+    r.insertAdjacentHTML('beforeend', html || '');
+    const sp = document.createElement('span'); sp.className = 'n tn'; sp.textContent = label; sp.title = label; sp.dataset.key = selKey(s);
+    sp.onclick = () => select(s); r.appendChild(sp); list.appendChild(r); return cb; };
+  // a group of sets with a "show" master checkbox in its header (checked / partly / none)
+  const group = (title, n, open, idp, topKey, arr, visKey, row) => {
+    const hdr = `<label title="show or hide all"><input type="checkbox" id="${idp}all">show</label>` +
+                `<label title="draw on top of the shells (seen through them)"><input type="checkbox" id="${idp}top" ${S[topKey] ? 'checked' : ''}>on top</label>`;
+    const l = sec(title, n, open, hdr), vis = S[visKey];
+    const sync = () => { const on = vis.filter(Boolean).length, m = $(idp + 'all'); m.checked = on === vis.length; m.indeterminate = on > 0 && on < vis.length; };
+    const boxes = arr.map((g, k) => { const [html, label, s] = row(g, k); return node(l, html, label, s, { on: vis[k], set: v => vis[k] = v, after: sync }); });
+    $(idp + 'all').onchange = e => { const v = e.target.checked; vis.fill(v); boxes.forEach(b => b.checked = v); sync(); redraw(); };
+    $(idp + 'top').onchange = e => { S[topKey] = e.target.checked; redraw(); };
+    sync();
+  };
+  if (T.info && T.info.length) node(sec('Model', '', true), '', 'Summary', { type: 'model' });
+  const items = (title, arr, type) => { if (!arr || !arr.length) return; const l = sec(title, arr.length, false);
+    arr.forEach((it, k) => node(l, '', it.name, { type, k })); };
+  items('Parts', T.parts, 'apart'); items('Materials', T.materials, 'mat'); items('Sections', T.sections, 'sec'); if (M.tree) box.appendChild(dp); items('Steps', T.steps, 'step'); items('Loads', T.loads, 'load');
+  if (G.bc.length) group('Boundary conditions', G.bc.length, true, 'bc', 'bcTop', G.bc, 'bcVis',
+    (g, k) => ['', `${g.b.name} (${g.b.n.toLocaleString()})`, { type: 'bc', k }]);
+  if (G.con.length) group('Constraints', G.con.length, false, 'con', 'conTop', G.con, 'conVis',
+    (g, k) => [`<span class="sw" style="background:${CON_COL[k % CON_COL.length]}"></span>`, `${g.c.name} (${g.c.n.toLocaleString()})`, { type: 'con', k }]);
+  if (G.fas.length) group('Fasteners (connectors)', G.fas.reduce((a, g) => a + g.n, 0).toLocaleString(), true, 'fas', 'fasTop', G.fas, 'fasVis',
+    (g, k) => [`<span class="sw" style="background:${g.f.color}"></span>`, `${g.f.name} (${g.f.n.toLocaleString()})`, { type: 'fasset', k }]);
+  items('Connector behaviors', T.behaviors, 'beh');
+}
+const selKey = s => !s ? '' : s.type === 'model' ? 'model' : s.type + (s.k ?? '');
+function treeItem(s) {
+  const T = M.tree || {};
+  if (!s) return null;
+  if (s.type === 'apart') return T.parts[s.k]; if (s.type === 'mat') return T.materials[s.k]; if (s.type === 'sec') return T.sections[s.k]; if (s.type === 'step') return T.steps[s.k];
+  if (s.type === 'load') return T.loads[s.k]; if (s.type === 'beh') return T.behaviors[s.k];
+  if (s.type === 'fasset' || s.type === 'fas') return (T.behaviors || []).find(b => b.name === G.fas[s.k].f.behavior) || null;
+  return null;
+}
+function select(s) {
+  if (s && S.sel && selKey(s) === selKey(S.sel) && s.type !== 'fas' && s.type !== 'model') s = null;    // a second click clears
+  S.sel = s; S.hl = new Set();
+  const it = treeItem(s);
+  if (it && it.parts && s.type !== 'fasset' && s.type !== 'fas') for (const n of it.parts) { const i = G.partIndex.get(n); if (i != null) S.hl.add(i); }
+  if (s && s.type === 'part') S.hl.add(s.k);
+  if (s && s.type === 'fas') { gl.bindBuffer(gl.ARRAY_BUFFER, G.selSeg.buf); gl.bufferData(gl.ARRAY_BUFFER, new Uint32Array([s.a, s.b]), gl.DYNAMIC_DRAW); }
+  uploadParts();
+  const key = selKey(s); document.querySelectorAll('.side .tn').forEach(e => e.classList.toggle('sel', e.dataset.key === key));
+  showDetail(); redraw();
+}
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && M) { select(null); $('pick').style.display = 'none'; } });
+function propTable(props) { return props && props.length ? '<table>' + props.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</table>' : ''; }
+function chartSVG(c) {
+  if (!c || !c.x || c.x.length < 2) return '';
+  const W = 226, H = 156, l = 44, r = 8, t = 8, b = 34, xs = c.x, ys = c.y;
+  const x0 = Math.min(0, ...xs), x1 = Math.max(...xs), y0 = Math.min(0, ...ys), y1 = Math.max(...ys);
+  const X = v => l + (v - x0) / ((x1 - x0) || 1) * (W - l - r), Y = v => H - b - (v - y0) / ((y1 - y0) || 1) * (H - t - b);
+  const pts = xs.map((v, i) => `${X(v).toFixed(1)},${Y(ys[i]).toFixed(1)}`).join(' ');
+  return `<svg width="${W}" height="${H}" style="font-size:10px">
+    <line x1="${l}" y1="${H - b}" x2="${W - r}" y2="${H - b}" stroke="#999"/><line x1="${l}" y1="${t}" x2="${l}" y2="${H - b}" stroke="#999"/>
+    <text x="${l}" y="${H - b + 12}" text-anchor="middle" fill="#555">${fmt(x0)}</text><text x="${W - r}" y="${H - b + 12}" text-anchor="end" fill="#555">${fmt(x1)}</text>
+    <text x="${l - 4}" y="${H - b}" text-anchor="end" fill="#555">${fmt(y0)}</text><text x="${l - 4}" y="${t + 8}" text-anchor="end" fill="#555">${fmt(y1)}</text>
+    <text x="${(l + W - r) / 2}" y="${H - 4}" text-anchor="middle" fill="#333">${esc(c.xlabel || '')}</text>
+    <text transform="translate(10,${(t + H - b) / 2}) rotate(-90)" text-anchor="middle" fill="#333">${esc(c.ylabel || '')}</text>
+    <polyline points="${pts}" fill="none" stroke="#1f5fbf" stroke-width="2"/>
+    ${xs.map((v, i) => `<circle cx="${X(v).toFixed(1)}" cy="${Y(ys[i]).toFixed(1)}" r="2.2" fill="#1f5fbf"/>`).join('')}</svg>`;
+}
+function itemHTML(it, kind) {
+  if (!it) return '';
+  return `<h3>${esc(it.name)}</h3><div class="k">${kind}</div>` + propTable(it.props) + chartSVG(it.curve) +
+    (it.parts && it.parts.length ? `<div class="sub2">Applied to ${it.parts.length} part${it.parts.length > 1 ? 's' : ''} (highlighted)</div>` +
+      `<div class="k">${it.parts.slice(0, 12).map(esc).join(', ')}${it.parts.length > 12 ? ', …' : ''}</div>` : '');
+}
+const nodeXYZ = n => [0, 1, 2].map(k => G.x[3 * n + k]);
+function showDetail() {
+  const el = $('detail'), s = S.sel, T = M.tree || {}; if (!s) { el.innerHTML = ''; return; }
+  const kinds = { mat: 'Material', sec: 'Section', step: 'Step', load: 'Load', beh: 'Connector behavior' };
+  let h = '';
+  if (s.type === 'model') h = `<h3>${esc(M.title)}</h3><div class="k">Model</div>` + propTable(T.info) +
+    propTable([['Nodes', M.nnodes.toLocaleString()], ['Elements (drawn)', M.ncells.toLocaleString()], ['Parts', M.parts.length], ['Steps (frames)', M.frames.length]]);
+  else if (kinds[s.type]) h = itemHTML(treeItem(s), kinds[s.type]);
+  else if (s.type === 'part') { const p = M.parts[s.k], secs = (T.sections || []).filter(x => x.parts && x.parts.includes(p.name)).map(x => x.name);
+    h = `<h3>${esc(p.name)}</h3><div class="k">Part</div>` + propTable([['Elements', p.ncells.toLocaleString()], ['Thickness', fmt(p.thickness || 0)],
+      ...(p.fy != null ? [['Yield stress', fmt(p.fy)]] : []), ...(secs.length ? [['Section', secs.join(', ')]] : [])]); }
+  else if (s.type === 'bc') { const g = G.bc[s.k];
+    h = `<h3>${esc(g.b.name)}</h3><div class="k">Boundary condition</div>` + propTable([['Restrained', g.b.dofs.map(d => DOFN[d - 1]).join(', ')], ['Nodes', g.b.n.toLocaleString()]]) +
+      `<div class="k" style="margin-top:8px"><span style="color:#ed7309">▲</span> cone: restrained translation along the axis<br><span style="color:#2659d9">◆</span> double cone: restrained rotation about the axis</div>`; }
+  else if (s.type === 'con') { const g = G.con[s.k]; h = `<h3>${esc(g.c.name)}</h3><div class="k">Constraint · ${esc(g.c.kind)}</div>` + propTable([['Node pairs', g.c.n.toLocaleString()]]); }
+  else if (s.type === 'fasset') { const g = G.fas[s.k]; h = `<h3>${esc(g.f.name)}</h3><div class="k">Fastener set (connectors)</div>` +
+    propTable([['Fasteners', g.f.n.toLocaleString()], ['Behavior', g.f.behavior]]) + (treeItem(s) ? `<div class="sub2">Behavior</div>` + propTable(treeItem(s).props) + chartSVG(treeItem(s).curve) : ''); }
+  else if (s.type === 'fas') { const g = G.fas[s.k], A = nodeXYZ(s.a), B = nodeXYZ(s.b), d = Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]);
+    h = `<h3>Fastener ${g.ids[s.i]}</h3><div class="k">${esc(g.f.name)}</div>` + propTable([['Node A', `${s.a + 1}  (${A.map(fmt).join(', ')})`],
+      ['Node B', `${s.b + 1}  (${B.map(fmt).join(', ')})`], ['A–B distance', fmt(d)], ['Behavior', g.f.behavior]]) +
+      (treeItem(s) ? `<div class="sub2">Behavior</div>` + propTable(treeItem(s).props) + chartSVG(treeItem(s).curve) : ''); }
+  el.innerHTML = h;
+}
+function pickFastener(cssX, cssY) {      // the fastener end nearest to the cursor (within 8 px)
+  if (!G.fas || !G.fas.length) return null;
+  const m = matrices().MVP, W = cv.clientWidth, H = cv.clientHeight; let best = null, bd = 64;
+  G.fas.forEach((g, k) => { if (!S.fasVis[k]) return;
+    for (let i = 0; i < g.n; i++) for (let e = 0; e < 2; e++) {
+      const n = g.pairs[2 * i + e], x = G.x[3 * n] + S.scale * G.u[3 * n], y = G.x[3 * n + 1] + S.scale * G.u[3 * n + 1], z = G.x[3 * n + 2] + S.scale * G.u[3 * n + 2];
+      const w = m[3] * x + m[7] * y + m[11] * z + m[15]; if (w <= 0) continue;
+      const px = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w + 1) / 2 * W, py = (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) / 2 * H;
+      const d = (px - cssX) ** 2 + (py - cssY) ** 2; if (d < bd) { bd = d; best = { type: 'fas', k, i, a: g.pairs[2 * i], b: g.pairs[2 * i + 1] }; }
+    } });
+  return best;
+}
+
+// ---- picking: cell id rendered into an offscreen buffer -------------------------------------------------
+function pickCell(px, py) {
+  const w = cv.width, h = cv.height;
+  if (!G.fbo || G.fw !== w || G.fh !== h) {
+    G.fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, G.fbo);
+    const ct = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, ct); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, ct, 0);
+    const db = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, db); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, db); G.fw = w; G.fh = h;
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, G.fbo); gl.viewport(0, 0, w, h);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+  drawSurface(matrices(), true);
+  const px8 = new Uint8Array(4); gl.readPixels(Math.round(px), Math.round(h - py - 1), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px8);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  const id = px8[0] + 256 * px8[1] + 65536 * px8[2] + 16777216 * px8[3];
+  draw(); return id > 0 ? id - 1 : -1;
+}
+function cellNodes(c) {         // the distinct nodes of the triangles of cell c (binary search on the sorted cell ids)
+  let lo = 0, hi = G.tcell.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (G.tcell[m] < c) lo = m + 1; else hi = m; }
+  const s = new Set(); for (let t = lo; t < G.tcell.length && G.tcell[t] === c; t++) for (let k = 0; k < 3; k++) s.add(G.tris[3 * t + k]);
+  return [...s];
+}
+function centroid(c) { const ns = cellNodes(c); const p = [0, 0, 0];
+  for (const n of ns) for (let k = 0; k < 3; k++) p[k] += (G.x[3 * n + k] + S.scale * G.u[3 * n + k]) / ns.length; return { p, ns }; }
+const fmt = x => { const a = Math.abs(x); return a >= 100 ? x.toFixed(0) : a >= 10 ? x.toFixed(1) : a >= 1 ? x.toFixed(2) : x === 0 ? '0' : x.toPrecision(3); };
+function showPick(c) {
+  const el = $('pick'); if (c < 0) { el.style.display = 'none'; return; }
+  const ip = G.cellPart[c], p = M.parts[ip], { ns } = centroid(c), F = M.fields[S.field];
+  let val = '';
+  if (F && G.v) {
+    if (F.location === 'cell') val = G.v[c] < 1e38 ? fmt(G.v[c]) : 'no value';
+    else { const vs = ns.map(n => G.v[n]).filter(x => x < 1e38); val = vs.length ? fmt(vs.reduce((a, b) => a + b, 0) / vs.length) + ' (node mean)' : 'no value'; }
+  }
+  let um = 0; for (const n of ns) um = Math.max(um, Math.hypot(G.u[3 * n], G.u[3 * n + 1], G.u[3 * n + 2]));
+  el.innerHTML = `<b>${p.name}</b><br>element ${c - p.cell0 + 1} of the part (cell ${c + 1})<br>nodes ${ns.map(n => n + 1).join(', ')}` +
+    (F ? `<br>${F.label}: <b>${val}</b> ${F.unit || ''}` : '') + `<br>max |U| of its nodes: ${fmt(um)}` +
+    `<br>thickness: ${fmt(G.thick && G.thick.th ? G.thick.th[c] : p.thickness || 0)}`;
+  el.style.display = 'block';
+}
+
+// ---- mouse ---------------------------------------------------------------------------------------------
+let drag = null;
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId);
+  const box = e.button === 0 && (boxMode || e.shiftKey);
+  drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, b: e.button, sh: e.ctrlKey, box, moved: false }; if (!box) cv.classList.add('drag');
+  if (box) Object.assign($('boxsel').style, { display: 'block', left: e.clientX + 'px', top: e.clientY + 'px', width: '0px', height: '0px' }); });
+cv.addEventListener('pointermove', e => {
+  if (!drag || !M) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+  if (Math.abs(dx) + Math.abs(dy) > 0) drag.moved = true;
+  if (drag.box) { Object.assign($('boxsel').style, { left: Math.min(drag.x0, e.clientX) + 'px', top: Math.min(drag.y0, e.clientY) + 'px',
+    width: Math.abs(e.clientX - drag.x0) + 'px', height: Math.abs(e.clientY - drag.y0) + 'px' }); return; }
+  // the model follows the mouse (the Y-up orbit basis x, z, y is left-handed, hence the sign)
+  if (drag.b === 0 && !drag.sh) { C.yaw -= (M.up === 'y' ? -1 : 1) * dx * 0.008; C.pitch = Math.max(-1.5707, Math.min(1.5707, C.pitch + dy * 0.008)); }
+  else { const mx = matrices(), k = 2 * C.dist * Math.tan(FOV / 2) / cv.clientHeight;
+    C.target = add3(C.target, add3(mul3(mx.r, -dx * k), mul3(mx.u, dy * k))); }
+  redraw();
+});
+cv.addEventListener('pointerup', e => {
+  cv.classList.remove('drag');
+  if (drag && drag.box) { $('boxsel').style.display = 'none'; setBox(false); const d = drag; drag = null; if (M) boxZoom(d.x0, d.y0, e.clientX, e.clientY); return; }
+  if (drag && !drag.moved && drag.b === 0 && M) { const dpr = window.devicePixelRatio || 1, r = cv.getBoundingClientRect();
+    const fz = pickFastener(e.clientX - r.left, e.clientY - r.top);
+    if (fz) { $('pick').style.display = 'none'; select(fz); } else showPick(pickCell((e.clientX - r.left) * dpr, (e.clientY - r.top) * dpr)); }
+  drag = null;
+});
+cv.addEventListener('dblclick', e => {
+  if (!M) return; const dpr = window.devicePixelRatio || 1, r = cv.getBoundingClientRect();
+  const c = pickCell((e.clientX - r.left) * dpr, (e.clientY - r.top) * dpr); if (c < 0) return;
+  C.target = centroid(c).p; C.dist *= 0.5; redraw();
+});
+// zoom to a box drawn on the view: centre on the surface under the box centre, the box fills the view
+function boxZoom(x0, y0, x1, y1) {
+  const r = cv.getBoundingClientRect(), w = Math.abs(x1 - x0), h = Math.abs(y1 - y0); if (w < 4 && h < 4) return;
+  const cx = (x0 + x1) / 2 - r.left, cy = (y0 + y1) / 2 - r.top, frac = Math.max(w / r.width, h / r.height), mx = matrices();
+  const Pt = surfacePoint(cx, cy);
+  if (Pt) { C.target = Pt; C.dist = Math.max(dot3(sub3(Pt, mx.eye), mx.f) * frac, 1e-4 * M.size); }
+  else { const k = 2 * C.dist * Math.tan(FOV / 2) / r.height;
+    C.target = add3(C.target, add3(mul3(mx.r, (cx - r.width / 2) * k), mul3(mx.u, -(cy - r.height / 2) * k))); C.dist = Math.max(C.dist * frac, 1e-4 * M.size); }
+  redraw();
+}
+window.addEventListener('keydown', e => { if (e.key === 'Escape') { $('boxsel').style.display = 'none'; if (drag && drag.box) drag = null; setBox(false); } });
+function surfacePoint(cssX, cssY) {      // the model point under the cursor: picked element, ray ∩ element plane
+  const dpr = window.devicePixelRatio || 1, c = pickCell(cssX * dpr, cssY * dpr); if (c < 0) return null;
+  const ns = cellNodes(c), Q = n => [0, 1, 2].map(k => G.x[3 * n + k] + S.scale * G.u[3 * n + k]);
+  const p0 = Q(ns[0]), nrm = norm3(cross3(sub3(Q(ns[1]), p0), sub3(Q(ns[2]), p0))), cen = centroid(c).p;
+  const mx = matrices(), kk = 2 * Math.tan(FOV / 2) / cv.clientHeight, ox = cssX - cv.clientWidth / 2, oy = cssY - cv.clientHeight / 2;
+  const D = norm3(add3(mx.f, add3(mul3(mx.r, ox * kk), mul3(mx.u, -oy * kk)))), den = dot3(D, nrm);
+  if (Math.abs(den) < 1e-6) return cen;
+  const t = dot3(sub3(cen, mx.eye), nrm) / den; return t > 0 ? add3(mx.eye, mul3(D, t)) : cen;
+}
+let lastWheel = 0;
+cv.addEventListener('wheel', e => {
+  e.preventDefault(); if (!M) return;
+  const now = performance.now();
+  if (S.persp && now - lastWheel > 300) {     // perspective: re-centre on the surface under the cursor, so zooming never passes through it
+    const rr = cv.getBoundingClientRect(), Pt = surfacePoint(e.clientX - rr.left, e.clientY - rr.top);
+    if (Pt) { const m0 = matrices(), depth = dot3(sub3(Pt, m0.eye), m0.f); if (depth > 0) { C.target = add3(m0.eye, mul3(m0.f, depth)); C.dist = depth; } }
+  }
+  lastWheel = now;
+  const f = Math.exp(e.deltaY * 0.0012), r = cv.getBoundingClientRect(), mx = matrices();
+  const k = 2 * C.dist * Math.tan(FOV / 2) / cv.clientHeight;      // world units per pixel at the target
+  const ox = e.clientX - r.left - r.width / 2, oy = e.clientY - r.top - r.height / 2;
+  const P = add3(C.target, add3(mul3(mx.r, ox * k), mul3(mx.u, -oy * k)));   // point under the cursor on the target plane
+  C.target = add3(P, mul3(sub3(C.target, P), f)); C.dist *= f; redraw();
+}, { passive: false });
+
+// ---- UI ------------------------------------------------------------------------------------------------
+function buildUI() {
+  const st = $('step'); st.max = M.frames.length - 1; st.value = S.frame;
+  const fs = $('field'); fs.innerHTML = '';
+  M.fields.forEach((f, i) => { const o = document.createElement('option'); o.value = i; o.textContent = f.label + (f.unit ? ` (${f.unit})` : ''); fs.appendChild(o); });
+  for (const c of colourCodes()) { const o = document.createElement('option'); o.value = c.v; o.textContent = c.label; fs.appendChild(o); }
+  const so = document.createElement('option'); so.value = -2; so.textContent = 'Plain'; fs.appendChild(so);
+  fs.value = S.field; $('scale').value = S.scale;
+  partsList(); ovList(); treeUI(); viewIcons();
+  if (M.tree && M.tree.info && M.tree.info.length) select({ type: 'model' });
+}
+function partsList() {
+  const box = $('parts'), q = $('pfilter').value.toLowerCase(); box.innerHTML = '';
+  $('pcnt').textContent = M.parts.length; $('ptitle').textContent = M.tree ? 'Part instances' : 'Parts';
+  M.parts.forEach((p, i) => {
+    if (q && !p.name.toLowerCase().includes(q)) return;
+    const d = document.createElement('div'); d.className = 'item';
+    const g = S.field === -1 || S.field <= -3 ? groupOf(i) : null;
+    const sw = g === null ? '' : `<span class="sw" style="background:${g < 0 ? '#c7c9cf' : groupColor(S.field, g)}"></span>`;
+    d.innerHTML = `<input type="checkbox" ${S.partVis[i] ? 'checked' : ''}>${sw}<span class="n tn" data-key="part${i}" title="${p.name}: ${p.ncells} elements">${p.name}</span>`;
+    d.querySelector('.tn').onclick = () => select({ type: 'part', k: i });
+    if (S.sel && S.sel.type === 'part' && S.sel.k === i) d.querySelector('.tn').classList.add('sel');
+    d.firstChild.onchange = e => { S.partVis[i] = e.target.checked; uploadParts(); redraw(); };
+    box.appendChild(d);
+  });
+}
+function ovList() {
+  const box = $('ovs'); box.innerHTML = ''; $('d-ov').style.display = M.overlays.length ? '' : 'none';
+  M.overlays.forEach((o, k) => {
+    const d = document.createElement('div'); d.className = 'item';
+    d.innerHTML = `<label class="item"><input type="checkbox" ${S.ovVis[k] ? 'checked' : ''}><span class="n">${o.name}</span></label>` +
+      `<label class="top" title="draw on top of the shells (seen through them)"><input type="checkbox" ${S.ovTop[k] ? 'checked' : ''}>on top</label>`;
+    d.querySelector('input').onchange = e => { S.ovVis[k] = e.target.checked; legend(); redraw(); };
+    d.querySelector('.top input').onchange = e => { S.ovTop[k] = e.target.checked; redraw(); };
+    box.appendChild(d);
+  });
+}
+// ---- colour codes, as Abaqus "Color code": by part instance (assembly), Abaqus part, material, section, load
+function colourCodes() {
+  const T = (M && M.tree) || {}, L = [{ key: 'instances', label: M && M.tree ? 'Colour: part instances' : 'Part colours', v: -1, type: 'part' }];
+  for (const [key, label, arr, type, v] of [['apart', 'Colour: parts', T.parts, 'apart', -3], ['material', 'Colour: materials', T.materials, 'mat', -4],
+                                            ['section', 'Colour: sections', T.sections, 'sec', -5], ['load', 'Colour: loads', T.loads, 'load', -6]])
+    if (arr && arr.some(it => it.parts && it.parts.length)) L.push({ key, label, arr, type, v });
+  return L;
+}
+function codeMap(v) {              // part index -> group index of colour code v (-1: in no group)
+  G.codeMaps = G.codeMaps || {};
+  if (!G.codeMaps[v]) { const c = colourCodes().find(x => x.v === v), m = new Int32Array(M.parts.length).fill(-1);
+    if (c && c.arr) c.arr.forEach((it, k) => (it.parts || []).forEach(n => { const i = (G.partIndex || (G.partIndex = new Map(M.parts.map((p, j) => [p.name, j])))).get(n); if (i != null && m[i] < 0) m[i] = k; }));
+    G.codeMaps[v] = m; }
+  return G.codeMaps[v];
+}
+function groupOf(i) { return S.field === -1 ? i : S.field <= -3 ? codeMap(S.field)[i] : 0; }
+function codeLegend() {
+  const c = colourCodes().find(x => x.v === S.field) || colourCodes()[0];
+  let h = `<div class="ttl">${c.label.replace('Colour: ', 'Colour code: ')}</div>`;
+  if (c.v === -1) return h + `<div class="note">${M.parts.length} part instances, ${M.ncells.toLocaleString()} elements, ${M.nnodes.toLocaleString()} nodes; colours in the part list</div>`;
+  const m = codeMap(c.v), cnt = new Map(); let none = 0;
+  m.forEach((g, i) => { if (!S.partVis[i]) return; if (g < 0) none++; else cnt.set(g, (cnt.get(g) || 0) + 1); });
+  c.arr.forEach((it, k) => { if (!cnt.has(k)) return;
+    h += `<div class="row crow" data-sel="${c.type}:${k}" title="select in the model tree"><div class="box" style="background:${groupColor(c.v, k)}"></div><div class="lab">${it.name} <span class="note">(${cnt.get(k)})</span></div></div>`; });
+  if (none) h += `<div class="row"><div class="box" style="background:#c7c9cf"></div><div class="lab">none <span class="note">(${none})</span></div></div>`;
+  return h + `<div class="note">number of part instances shown; beams, fasteners and constraints are drawn as lines</div>`;
+}
+// colours of the colour codes: an item's own colour (TreeItem color) or a saturated CAE-style palette; part
+// instances take the colour of their part, a little lighter or darker per instance so that neighbours stay apart
+const ABQ = ['#3cb043', '#2f6fdf', '#e8402e', '#f2b705', '#18b4c8', '#c13fc1', '#f07c1b', '#8b5a2b', '#7a7a7a', '#9ccc3c', '#5b3fbf', '#ef6fa8'];
+function shade(hex, f) {           // f > 0 lighter, f < 0 darker
+  const v = parseInt(hex.slice(1), 16), ch = [v >> 16 & 255, v >> 8 & 255, v & 255].map(x => Math.round(f >= 0 ? x + (255 - x) * f : x * (1 + f)));
+  return '#' + ch.map(x => Math.max(0, Math.min(255, x)).toString(16).padStart(2, '0')).join('');
+}
+function groupColor(v, k) {
+  const c = colourCodes().find(x => x.v === v);
+  if (!c || v === -1) {            // part instances
+    const T = (M && M.tree) || {}, pk = T.parts && T.parts.length ? codeMap(-3)[k] : -1;
+    const base = pk >= 0 ? (T.parts[pk].color || ABQ[pk % ABQ.length]) : ABQ[k % ABQ.length];
+    return shade(base, ((k * 0.618034) % 1 - 0.5) * 0.45);
+  }
+  const it = c.arr[k]; return it.color || shade(ABQ[k % ABQ.length], Math.floor(k / ABQ.length) % 2 ? -0.25 : 0);
+}
+function ovNotes() {                // per-step notes of the overlays shown
+  let h = '';
+  M.overlays.forEach((o, k) => { if (S.ovVis[k] && o.notes && o.notes.length) h += `<div class="note">${o.notes[S.frame]}</div>`; });
+  return h;
+}
+function legend() {
+  const L = $('legend'); const F = S.field >= 0 ? M.fields[S.field] : null;
+  ['cmin', 'cmax', 'auto'].forEach(id => $(id).disabled = !F);      // limits only for a contour field
+  if (!F && S.field !== -2) { L.innerHTML = codeLegend() + ovNotes(); L.querySelectorAll('[data-sel]').forEach(e => e.onclick = () => { const [t, k] = e.dataset.sel.split(':'); select(t === 'part' ? { type: 'part', k: +k } : { type: t, k: +k }); }); return; }
+  if (!F) { L.innerHTML = `<div class="ttl">Plain</div><div class="note">${M.parts.length} parts, ${M.ncells.toLocaleString()} elements, ${M.nnodes.toLocaleString()} nodes</div>` + ovNotes(); return; }
+  const cols = F.kind === 'div' ? M.palette.div : M.palette.seq;
+  let h = `<div class="ttl">${F.label}${F.unit ? ' (' + F.unit + ')' : ''}</div>`;
+  if (F.yield) { const fys = [...new Set(M.parts.map(p => p.fy).filter(x => x != null && x < 1e29).map(fmt))];
+    h += `<div class="row" style="margin-bottom:12px"><div class="sw" style="border-top-width:1px;background:${M.palette.yield}"></div><div class="lab" style="transform:none">yielded${fys.length ? ' (≥ ' + fys.join(' / ') + ')' : ''}</div></div>`; }
+  for (let b = NB - 1; b >= 0; b--) {
+    let v = S.lo + (S.hi - S.lo) * (b + 1) / NB; if (Math.abs(v) < 1e-9 * (S.hi - S.lo)) v = 0;
+    h += `<div class="row"><div class="sw" style="background:${cols[b]}${b === NB - 1 ? ';border-top-width:1px' : ''}"></div><div class="lab">${fmt(v)}</div></div>`;
+  }
+  h += `<div class="row last"><div style="width:30px"></div><div class="lab">${fmt(S.lo)}</div></div>`;
+  const vr = G.vr || [Infinity, -Infinity];
+  h += `<div class="note">this step: ${Number.isFinite(vr[0]) ? fmt(vr[0]) + ' to ' + fmt(vr[1]) : 'no values'}</div>`;
+  h += `<div class="xtra"><div class="box" style="background:${M.palette.nan}"></div>no value</div>`;
+  h += `<div class="note">${F.location === 'cell' ? 'element values' : 'nodal values'}; ${M.ncells.toLocaleString()} elements, ${M.nnodes.toLocaleString()} nodes, ${M.frames.length} steps</div>`;
+  L.innerHTML = h + ovNotes();
+}
+$('step').oninput = e => showFrame(+e.target.value, false);
+const stopPlay = () => { if (S.playing) { clearInterval(S.playing); S.playing = null; $('play').textContent = 'Play'; } };
+$('play').onclick = () => {
+  if (S.playing) return stopPlay();
+  if (S.frame >= M.frames.length - 1) showFrame(0, false);
+  $('play').textContent = 'Pause'; let busyNow = false;
+  S.playing = setInterval(async () => { if (busyNow) return; if (S.frame >= M.frames.length - 1) return stopPlay();
+    busyNow = true; await showFrame(S.frame + 1, false); busyNow = false; }, 200 / (+$('speed').value || 1));
+};
+$('speed').onchange = () => { if (S.playing) { stopPlay(); $('play').onclick(); } };
+window.addEventListener('keydown', e => {           // ← / → step through the frames (outside text fields)
+  if (!M || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  if (e.key === 'ArrowLeft' && S.frame > 0) showFrame(S.frame - 1, false);
+  if (e.key === 'ArrowRight' && S.frame < M.frames.length - 1) showFrame(S.frame + 1, false);
+});
+$('reset').onclick = () => { setPersp(true); setView('iso'); };
+let boxMode = false;
+const setBox = on => { boxMode = on; $('boxz').classList.toggle('on', on); cv.style.cursor = on ? 'crosshair' : ''; };
+$('boxz').onclick = () => setBox(!boxMode);
+$('field').onchange = e => { S.field = +e.target.value; uploadParts(); partsList(); if (S.field >= 0) showFrame(S.frame, true); else { legend(); redraw(); } };
+$('cmin').onchange = e => { S.lo = +e.target.value; legend(); redraw(); };
+$('cmax').onchange = e => { S.hi = +e.target.value; legend(); redraw(); };
+$('auto').onclick = autoLimits;
+$('scale').onchange = e => { S.scale = Math.max(0, +e.target.value || 0); redraw(); };
+$('medges').onchange = async e => { S.edges = e.target.checked ? 'mesh' : 'feature';
+  if (S.edges === 'mesh' && !G.mesh) { if (!M.nmesh) { $('info').innerHTML = 'no element edges were exported (mesh_edges = false)'; return; }
+    busy(true, 'loading element edges…'); G.mesh = await edgeVAO('mesh'); busy(false); }
+  redraw(); };
+document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => setView(b.dataset.v));
+$('fit').onclick = () => { fitView(); redraw(); };
+$('persp').onclick = () => setPersp(true);
+$('parallel').onclick = () => setPersp(false);
+$('clipax').onchange = e => { S.clipAx = e.target.value === '' ? -1 : +e.target.value; redraw(); };
+$('clippos').oninput = e => { S.clipPos = +e.target.value / 1000; redraw(); };
+$('clipflip').onclick = () => { S.clipFlip = !S.clipFlip; redraw(); };
+$('pfilter').oninput = partsList;
+$('pall').onclick = e => { e.preventDefault(); S.partVis.fill(true); uploadParts(); partsList(); redraw(); };
+$('pnone').onclick = e => { e.preventDefault(); S.partVis.fill(false); uploadParts(); partsList(); redraw(); };
+$('thick').onchange = async e => { S.thick = e.target.checked; if (S.thick && !G.thick) await buildThick(); redraw(); };
+$('thickf').onchange = e => { S.thickf = Math.max(0, +e.target.value || 0); redraw(); };
+$('alpha').oninput = e => { S.alpha = +e.target.value; $('alphalab').textContent = Math.round(S.alpha * 100) + '%'; redraw(); };
+$('png').onclick = () => { draw();
+  const o = document.createElement('canvas'), dpr = window.devicePixelRatio || 1, t = $('triad'); o.width = cv.width; o.height = cv.height;
+  const g = o.getContext('2d'); g.drawImage(cv, 0, 0); g.drawImage(t, cv.width - t.width - Math.round(8 * dpr), Math.round(8 * dpr));
+  o.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b);
+  a.download = (M.title || 'model').replace(/[^\w.-]+/g, '_') + '_step' + (S.frame + 1) + '.png'; a.click(); }); };
+
+// ---- opening from disk ---------------------------------------------------------------------------------
+function showDrop(msg) { $('drop').style.display = 'flex'; $('droperr').textContent = msg || ''; }
+async function openFiles(list) {
+  FILES = new Map(); for (const f of list) FILES.set(f.name, f);
+  if (!FILES.has('manifest.json')) { showDrop('No manifest.json in that folder. Choose the model folder or its data folder.'); return; }
+  $('drop').style.display = 'none';
+  try { await loadModel(); } catch (e) { showDrop(e.message); }
+}
+$('pickdir').onclick = () => $('dirin').click();
+$('dirin').onchange = e => openFiles([...e.target.files]);
+const dz = $('drop');
+['dragenter', 'dragover'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); if (!M || FILES) { dz.style.display = 'flex'; dz.classList.add('over'); } }));
+document.addEventListener('dragleave', e => { if (e.target === dz) dz.classList.remove('over'); });
+document.addEventListener('drop', async e => {
+  e.preventDefault(); dz.classList.remove('over');
+  const items = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  const out = [];
+  async function walk(en) {
+    if (en.isFile) out.push(await new Promise((res, rej) => en.file(res, rej)));
+    else if (en.isDirectory) { const rd = en.createReader();
+      while (true) { const ents = await new Promise((res, rej) => rd.readEntries(res, rej)); if (!ents.length) break; for (const x of ents) await walk(x); } }
+  }
+  for (const en of items) await walk(en);
+  if (M) { cache.clear(); M = null; }
+  openFiles(out);
+});
+
+// ---- start: served → load data/; opened from disk → ask for the folder -------------------------------------
+(async () => {
+  if (location.protocol.startsWith('http')) { try { await loadModel(); return; } catch (e) { showDrop(e.message); return; } }
+  showDrop();
+})();
+</script>
+</body>
+</html>
