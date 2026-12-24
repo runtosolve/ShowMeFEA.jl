@@ -65,19 +65,22 @@ and `#persp=0` (near-orthographic projection); `#pick=2,5` selects region 5 of c
 View controls: left-drag rotates about the vertical axis, right-drag pans, wheel zooms; Shift + drag or the Box zoom
 button zooms to a drawn box, double-click centres on a point. The second bar offers Reset and Box zoom.
 
+`edges` is the start state of the "Mesh edges" box and `opacity` (0.05 … 1, `#opacity=0.4`) that of the opacity slider: a
+see-through model shows its surface overlays (`kind = :triangles`, e.g. anchors) inside.
+
 `triad = true` draws the global X, Y, Z axes in the lower left corner of the 3D view. The triad turns with the
 model; its letters are screen text, so they always face the reader. Axes pointing away from the reader are drawn fainter.
 """
 function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle::AbstractString = "", palette::Symbol = :abaqus,
                     size = (1420, 820), frame::Int = nframes(v), field::Symbol = v.fields[1].key, model_label::AbstractString = "Analysis (steps)",
-                    view_labels = Dict{Symbol,String}(), triad::Bool = true)
+                    view_labels = Dict{Symbol,String}(), triad::Bool = true, edges::Bool = true, opacity::Real = 1.0)
     vl = merge(DEFAULT_VIEW_LABELS, Dict{Symbol,String}(Symbol(k) => String(s) for (k, s) in view_labels))
     return App(; title) do session
         WGLMakie.activate!()
         fd0 = v.fields[fieldindex(v, field)]
         fig = Figure(; size, backgroundcolor = :white, figure_padding = (4, 12, 8, 8))
         ls = LScene(fig[1, 1]; show_axis = false, scenekw = (; lights = _lights(v.up), backgroundcolor = RGBf(0.96, 0.96, 0.95), clear = true))
-        p = draw_model!(ls, v, frame, fd0; scale = v.default_scale, cmax = fd0.max, palette)
+        p = draw_model!(ls, v, frame, fd0; scale = v.default_scale, cmax = fd0.max, palette, edges)
         set_camera!(ls, v)
         markers = []; chart_axes = Any[]; chart_hl = Any[]; traces = Any[]
         if !isempty(v.charts)
@@ -127,7 +130,7 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
             "sv_pv" => Int32.(v.sv_pv .- 1), "sv_side" => Int8.(v.sv_side),
             "faces" => UInt32[UInt32(i - 1) for f in v.faces for i in f], "face_part" => Int32.(v.face_part),
             "edges" => UInt32[UInt32(i - 1) for e in v.edges for i in e], "edge_part" => Int32.(v.edge_part),
-            "feature" => UInt32[UInt32(i - 1) for e in v.feature for i in e], "feature_part" => Int32.(v.feature_part),
+            "feature" => UInt32[UInt32(i - 1) for e in v.feature for i in e], "feature_part" => Int32.(v.feature_part), "feature_from" => Int32.(v.feature_from .- 1),
             "disp" => vec(v.disp),
             "stored" => Dict(String(k) => vec(a) for (k, a) in v.stored),
             "range" => Dict(String(k) => [r[1], r[2]] for (k, r) in v.range),
@@ -157,7 +160,8 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
         cmax = DOM.input(; type = "number", min = "0", step = "any", value = string(fd0.max))
         auto = DOM.button("Auto")
         cb(lbl, checked) = (i = DOM.input(; type = "checkbox", (checked ? (; checked = true) : (;))...); (i, DOM.label(i, lbl)))
-        c_ed, l_ed = cb("Mesh edges", true)
+        c_ed, l_ed = cb("Mesh edges", edges)
+        opac = DOM.input(; type = "range", min = "0.05", max = "1", step = "0.05", value = string(clamp(opacity, 0.05, 1)), title = "less than full: the overlays (anchors, loads) show through the model")
         c_tr, l_tr = cb("Trace curves", false)
         c_gh, l_gh = cb("Undeformed outline", false)
         tcb(lbl, checked, cls, i) = (c = DOM.input(; type = "checkbox", class = cls, value = string(i), (checked ? (; checked = true) : (;))...); (c, DOM.label(c, lbl)))
@@ -178,7 +182,7 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
         (() => {
         const D = $(data);
         const el = {sel: $(sel), model: $(model), slider: $(slider), stepsel: $(stepsel), play: $(play), speed: $(speed), steplab: $(steplab), scale: $(scale), cmax: $(cmax), auto: $(auto),
-                    ed: $(c_ed), gh: $(c_gh), trace: $(c_tr), legend: $(legend), info: $(info),
+                    opac: $(opac), ed: $(c_ed), gh: $(c_gh), trace: $(c_tr), legend: $(legend), info: $(info),
                     reset: $(b_reset), fit: $(b_fit), iso: $(b_iso), px: $(b_px), mx: $(b_mx), py: $(b_py), my: $(b_my), pz: $(b_pz), mz: $(b_mz),
                     box: $(b_box), zi: $(b_zi), zo: $(b_zo), rl: $(b_rl), rr: $(b_rr), up: $(b_up), dn: $(b_dn), pp: $(c_pp), png: $(b_png)};
         const root = el.legend.closest('.smf') || document;
@@ -192,6 +196,7 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
         if (hash.has('frame')) el.slider.value = Math.max(0, Math.min(D.nf - 1, parseInt(hash.get('frame'))));
         if (hash.has('model') && [...el.model.options].some(o => o.value === hash.get('model'))) { el.model.value = hash.get('model'); if (hash.get('model') !== 'c') el.scale.value = 1; }
         if (hash.has('scale')) el.scale.value = hash.get('scale');
+        if (hash.has('opacity')) el.opac.value = hash.get('opacity');
         if (hash.has('edges')) el.ed.checked = hash.get('edges') !== '0';
         el.parts.forEach((c, i) => { if (c && hash.has('part' + (i + 1))) c.checked = hash.get('part' + (i + 1)) !== '0'; });
         el.ovs.forEach((c, i) => { if (c && hash.has('ov' + (i + 1))) c.checked = hash.get('ov' + (i + 1)) !== '0'; });
@@ -208,6 +213,14 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
             if (vis.every(x => x)) return idx;
             const out = [];
             for (let i = 0; i < part.length; i++) if (vis[part[i] - 1]) for (let j = 0; j < n; j++) out.push(idx[n * i + j]);
+            return new Uint32Array(out);
+        };
+        const lateLines = D.feature_from.some(q => q > 0);
+        const featureAt = (vis, k) => {                          // feature lines of the visible parts present at frame k
+            if (!lateLines) return pick(D.feature, D.feature_part, vis, 2);
+            const out = [];
+            for (let i = 0; i < D.feature_part.length; i++)
+                if (D.feature_from[i] <= k && vis[D.feature_part[i] - 1]) out.push(D.feature[2*i], D.feature[2*i+1]);
             return new Uint32Array(out);
         };
         function positions(k, s) {
@@ -245,6 +258,15 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
                     col[i] = NB * Math.max(0, Math.min(1 - 1e-6, val));
                 }
                 return [0, vmax];
+            }
+            if (f.kind === 'plain') {
+                if (!f.cats.length) { col.fill(2 * NB + 1.5); return [0, 0]; }
+                const top = D.stored[f.top], rt = D.range[f.top], o = k * D.npv, n = f.cats.length;
+                for (let i = 0; i < nsv; i++) {
+                    const q = top[o + D.sv_pv[i]], c = q === 65535 ? 1 : Math.round(rt[0] + q / 65534 * (rt[1] - rt[0]));
+                    col[i] = c <= 1 ? 2 * NB + 1.5 : catBand(c - 1, n - 1) + 0.5;
+                }
+                return [0, 0];
             }
             if (f.kind === 'cat') {
                 const top = D.stored[f.top], bot = D.stored[f.bot], rt = D.range[f.top], rb = D.range[f.bot], o = k * D.npv, n = f.cats.length;
@@ -299,6 +321,12 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
         function legend(f, cmax, ext, k, m, vis) {
             const cols = (m || f.kind === 'seq') ? D.seq : D.div, lo = (m || f.kind === 'seq') ? 0 : -cmax;
             if (m) cmax = 1;
+            if (!m && f.kind === 'plain') {
+                let h = '<div class="ttl">' + f.label + '</div>';
+                f.cats.forEach((c, i) => { h += '<div class="row" style="margin-bottom:4px"><div class="sw" style="border-top-width:1px;background:' + (i === 0 ? D.gray : D.seq[catBand(i, f.cats.length - 1)]) + '"></div><div class="lab" style="transform:none">' + c + '</div></div>'; });
+                D.overlays.forEach((ov, i) => { if (ov.notes.length && ovVisible(i, vis, m)) h += '<div class="hd">' + ov.name + '</div><div class="note" style="margin-top:4px">' + ov.notes[k] + '</div>'; });
+                el.legend.innerHTML = h; return;
+            }
             if (!m && f.kind === 'cat') {
                 let h = '<div class="ttl">' + f.label + '</div>';
                 f.cats.forEach((c, i) => { h += '<div class="row" style="margin-bottom:4px"><div class="sw" style="border-top-width:1px;background:' + D.seq[catBand(i + 1, f.cats.length)] + '"></div><div class="lab" style="transform:none">' + c + '</div></div>'; });
@@ -522,20 +550,38 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
             })();
             window.__smf.cam = cam;
             let lastVis = null, hoverRedraw = null;
+            // see-through model: overlays first, then the depth of the model alone, then its nearest surface blended over
+            // them with a constant alpha, so the layers behind the nearest surface do not add up to patches
+            let pre = null;
+            function setOpacity() {
+                const a = Math.max(0.05, Math.min(1, parseFloat(el.opac.value) || 1)), M = mesh.mesh, mat = M.material;
+                if (a >= 1 && !pre) return;
+                if (!pre) {
+                    pre = M.clone(); pre.material = mat.clone(); pre.material.uniforms = mat.uniforms; pre.material.colorWrite = false;
+                    pre.frustumCulled = false; pre.matrixAutoUpdate = M.matrixAutoUpdate; M.parent.add(pre);
+                }
+                pre.geometry = M.geometry; pre.visible = a < 1 && M.visible;
+                ovs.forEach((o, i) => { if (D.overlays[i].kind === 'triangles') o.mesh.renderOrder = a < 1 ? -3 : 0; });
+                pre.renderOrder = -2; M.renderOrder = a < 1 ? -1 : 0;
+                mat.blending = a < 1 ? 5 : 1;                                    // THREE.CustomBlending / NormalBlending
+                mat.blendSrc = 213; mat.blendDst = 214; mat.blendAlpha = a;      // ConstantAlphaFactor, OneMinusConstantAlphaFactor
+                mat.blendSrcAlpha = 200; mat.blendDstAlpha = 201;                // the canvas stays opaque
+                mat.needsUpdate = true;
+            }
             function render() {
                 const k = parseInt(el.slider.value), f = fieldByKey[el.sel.value];
                 const s = parseFloat(el.scale.value) || 0, cmax = parseFloat(el.cmax.value) > 0 ? parseFloat(el.cmax.value) : f.auto;
                 const vis = partVis(), m = modeOf();
                 positions(k, s); normals();
                 const ext = colors(k, f, cmax);
-                el.slider.disabled = !!m; el.sel.disabled = !!m; el.play.disabled = !!m; el.cmax.disabled = !!m; el.auto.disabled = !!m;
+                el.slider.disabled = !!m; el.sel.disabled = !!m; el.play.disabled = !!m; el.cmax.disabled = el.auto.disabled = !!m || f.kind === 'plain';
                 setbuf(mesh, ['positions_transformed_f32c', 'position'], pos);
                 setbuf(mesh, ['normals', 'normal'], nor);
                 setbuf(mesh, ['vertex_color', 'color'], col);
                 const visKey = vis.join(',');
                 if (lastVis !== visKey) { mesh.update([['faces', pick(D.faces, D.face_part, vis, 3)]]); lastVis = visKey; }
                 edges.update([['positions_transformed_f32c', segments(pick(D.edges, D.edge_part, vis, 2))], ['visible', el.ed.checked]]);
-                feature.update([['positions_transformed_f32c', segments(pick(D.feature, D.feature_part, vis, 2))]]);
+                feature.update([['positions_transformed_f32c', segments(featureAt(vis, m ? 0 : k))]]);
                 ghost.update([['visible', el.gh.checked]]);
                 D.overlays.forEach((ov, i) => {
                     const pts = overlayPoints(ov, k, s), show = ovVisible(i, vis, m);
@@ -543,6 +589,7 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
                     else if (ov.kind === 'markers') { setbuf(ovs[i], ['positions_transformed_f32c', 'offset'], pts); ovs[i].update([['visible', show]]); }
                     else ovs[i].update([['positions_transformed_f32c', pts], ['visible', show]]);
                 });
+                setOpacity();
                 traceTo(m ? D.nf - 1 : k);
                 // picked region of a chart: its outline, and a sphere on its node in the 3D view
                 try {
@@ -672,6 +719,7 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
             el.sel.onchange = () => { el.cmax.value = num(fieldByKey[el.sel.value].auto); render(); };
             el.model.onchange = () => { stop(); el.scale.value = modeOf() ? 1 : D.default_scale; render(); };
             el.auto.onclick = () => { el.cmax.value = num(fieldByKey[el.sel.value].auto); render(); };
+            el.opac.oninput = render;
             [el.ed, el.gh, el.trace, ...el.parts, ...el.ovs].forEach(c => { if (c) c.onchange = render; });
             const viewButtons = [el.reset, el.fit, el.iso, el.px, el.mx, el.py, el.my, el.pz, el.mz, el.box, el.zi, el.zo, el.rl, el.rr, el.up, el.dn, el.png];
             if (cam) {
@@ -697,7 +745,7 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
         push!(toggles, isempty(traces) ? DOM.span(l_tr; style = "display:none") : l_tr)
         append!(toggles, [l for (_, l) in part_cb if l !== nothing]); append!(toggles, [l for (_, l) in ov_cb if l !== nothing])
         bar1 = Any[DOM.label("Model ", model; style = isempty(v.modes) ? "display:none" : ""), DOM.label("Contour ", sel), DOM.label("max ", cmax, auto),
-                   DOM.label("Step ", stepsel; style = has_steps ? "" : "display:none"), DOM.label(play, slider, steplab; class = "step"), DOM.label("Speed ", speed), DOM.label("Deformation × ", scale), DOM.div(b_reset, b_box; class = "grp")]
+                   DOM.label("Step ", stepsel; style = has_steps ? "" : "display:none"), DOM.label(play, slider, steplab; class = "step"), DOM.label("Speed ", speed), DOM.label("Deformation × ", scale), DOM.label("Opacity ", opac), DOM.div(b_reset, b_box; class = "grp")]
         append!(bar1, toggles)
         return DOM.div(DOM.style(CSS),
             DOM.h1(title), DOM.div(subtitle; class = "sub"),

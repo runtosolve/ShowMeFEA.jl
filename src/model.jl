@@ -65,6 +65,9 @@ A contour field of the page. `top`/`bot` name the frame field arrays drawn on th
 `NaN`: the yield stress of the model for `yield = true` fields, else a round number above the largest value).
 `kind = :cat` is a categorical field: the values are category numbers 1 … n, `categories` their n names, each drawn
 in its own colour with the names in the legend (e.g. one colour per part).
+`kind = :plain` needs no frame data: the model is drawn in one gray (`FieldDef(:plain, "Concrete"; kind = :plain)`).
+With `categories` it also reads the frame data `top` as category numbers: category 1 is drawn in the gray, the
+others in the colors of the sequential palette (`FieldDef(:part, "Parts"; kind = :plain, categories = ["Concrete", "Steel"])`).
 """
 struct FieldDef
     key::Symbol
@@ -79,7 +82,7 @@ struct FieldDef
 end
 function FieldDef(key::Symbol, label::AbstractString; unit::AbstractString = "", kind::Symbol = :seq, top::Symbol = key, bot::Symbol = top,
                   max::Real = NaN, yield::Bool = false, categories = String[])
-    kind in (:seq, :div, :cat) || throw(ArgumentError("kind must be :seq, :div or :cat"))
+    kind in (:seq, :div, :cat, :plain) || throw(ArgumentError("kind must be :seq, :div, :cat or :plain"))
     kind == :cat && isempty(categories) && throw(ArgumentError("a :cat field needs its category names"))
     return FieldDef(key, String(label), String(unit), kind, top, bot, Float64(max), yield, String.(collect(categories)))
 end
@@ -262,6 +265,9 @@ Everything the viewer draws, precomputed once: thick-shell surfaces, quantized f
 `max_frames` frames are kept (evenly spaced, plus the first, the last and the indices in `keep`); the charts use
 every frame. `thickness_scale` exaggerates the drawn thickness; element edges whose normals differ by more than
 `crease` degrees are drawn as feature lines (as are free edges and part boundaries).
+`solid = true`: the parts are the outer surfaces of solid bodies (one-sided, no free-edge lines).
+`line_from`: one frame number per element (all parts in order), the frame from which the feature lines of that element
+are drawn, 0 = never. A line shows once both of its elements do, e.g. crack faces that get their outline when they open.
 """
 struct VizData
     x::Matrix{Float32}                 # nn × 3
@@ -277,6 +283,7 @@ struct VizData
     edge_part::Vector{Int32}
     feature::Vector{NTuple{2,Int32}}
     feature_part::Vector{Int32}
+    feature_from::Vector{Int32}        # kept frame from which the line is drawn (nframes + 1: never)
     disp::Array{Float32,3}             # 3 × nn × nframes
     stored::Dict{Symbol,Matrix{UInt16}}
     range::Dict{Symbol,NTuple{2,Float64}}
@@ -312,7 +319,8 @@ function _element_normals(x, p::ShellPart)
 end
 
 function VizData(model::ShellModel, frames::AbstractVector{Frame}; fields, overlays = Overlay[], charts = Chart[], modes = Mode[],
-                 notes = String[], max_frames::Int = 40, keep = Int[], thickness_scale::Real = 1.0, crease::Real = 8.0)
+                 notes = String[], max_frames::Int = 40, keep = Int[], thickness_scale::Real = 1.0, crease::Real = 8.0, solid::Bool = false,
+                 line_from = nothing)
     nn = nnodes(model); nf_all = length(frames)
     nf_all >= 1 || throw(ArgumentError("at least one frame"))
     kp = sort!(unique(vcat(1, nf_all, Int.(keep), round.(Int, range(1, nf_all; length = min(nf_all, max_frames))))))
@@ -323,19 +331,31 @@ function VizData(model::ShellModel, frames::AbstractVector{Frame}; fields, overl
     # value slots: one per (part, node); half-thickness offsets along the nodal normal of the part
     slot = Dict{Tuple{Int,Int},Int32}(); pv_node = Int32[]; pv_part = Int32[]; pv_t = Float64[]
     nrm = zeros(3, 0); enorm = Vector{Vector{NTuple{3,Float64}}}(undef, length(model.parts))
+    # solid bodies: a node gets one slot per smooth patch (element normals within `crease` of each other), so sharp edges are
+    # shaded sharp; `slot` holds its first one, `eslot` the slots of each element
+    eslot = [Vector{Vector{Int32}}(undef, length(p.conn)) for p in model.parts]
+    patches = Dict{Tuple{Int,Int},Vector{Tuple{Int32,NTuple{3,Float64}}}}(); cosp = cosd(Float64(crease))
     for (ip, p) in enumerate(model.parts)
         enorm[ip] = _element_normals(model.x, p)
-        for (e, c) in enumerate(p.conn), i in c
-            get!(slot, (ip, Int(i))) do
-                push!(pv_node, i); push!(pv_part, ip); push!(pv_t, p.thickness[e])
-                Int32(length(pv_node))
+        for (e, c) in enumerate(p.conn)
+            eslot[ip][e] = map(collect(c)) do i
+                if solid
+                    q = get!(() -> Tuple{Int32,NTuple{3,Float64}}[], patches, (ip, Int(i))); n = enorm[ip][e]
+                    h = findfirst(t -> dot(t[2], n) >= cosp, q); h === nothing || return q[h][1]
+                elseif haskey(slot, (ip, Int(i)))
+                    return slot[(ip, Int(i))]
+                end
+                push!(pv_node, i); push!(pv_part, ip); push!(pv_t, p.thickness[e]); s = Int32(length(pv_node))
+                solid && push!(q, (s, n))
+                get!(slot, (ip, Int(i)), s)
+                return s
             end
         end
     end
     npv = length(pv_node)
     nacc = zeros(npv, 3); cnt = zeros(Int, npv); tacc = zeros(npv)
-    for (ip, p) in enumerate(model.parts), (e, c) in enumerate(p.conn), i in c
-        s = slot[(ip, Int(i))]; nacc[s, :] .+= enorm[ip][e]; tacc[s] += p.thickness[e]; cnt[s] += 1
+    for (ip, p) in enumerate(model.parts), e in eachindex(p.conn), s in eslot[ip][e]
+        nacc[s, :] .+= enorm[ip][e]; tacc[s] += p.thickness[e]; cnt[s] += 1
     end
     pv_off = zeros(Float32, npv, 3)
     for s in 1:npv
@@ -348,29 +368,40 @@ function VizData(model::ShellModel, frames::AbstractVector{Frame}; fields, overl
     end
 
     # surface vertices: top copy (1…npv), bottom copy (npv+1…2npv), then the closing strips of the free edges
-    sv_pv = Int32[1:npv; 1:npv]; sv_side = Int8[fill(Int8(1), npv); fill(Int8(-1), npv)]
+    # solid = true: the parts are the outer surfaces of solid bodies, drawn once, without closing strips or free-edge lines
+    sv_pv = solid ? Int32[1:npv;] : Int32[1:npv; 1:npv]; sv_side = solid ? fill(Int8(1), npv) : Int8[fill(Int8(1), npv); fill(Int8(-1), npv)]
+    solid && fill!(pv_off, 0.0f0)
     faces = NTuple{3,Int32}[]; face_part = Int32[]
     epair = Dict{NTuple{2,Int32},Vector{Tuple{Int,Int}}}()    # slot edge → (part, element)
     for (ip, p) in enumerate(model.parts), (e, c) in enumerate(p.conn)
-        s = [slot[(ip, Int(i))] for i in c]
+        s = eslot[ip][e]
         for k in (length(s) == 3 ? ((1, 2, 3),) : ((1, 2, 3), (1, 3, 4)))
             push!(faces, (s[k[1]], s[k[2]], s[k[3]])); push!(face_part, ip)
+            solid && continue
             push!(faces, (s[k[1]] + npv, s[k[3]] + npv, s[k[2]] + npv)); push!(face_part, ip)
         end
+        s = [slot[(ip, Int(i))] for i in c]                  # edges join the patches of a node
         for k in eachindex(s)
             a = s[k]; b = s[mod1(k + 1, length(s))]
             push!(get!(epair, a < b ? (a, b) : (b, a), Tuple{Int,Int}[]), (ip, e))
         end
     end
     cosc = cosd(Float64(crease))
-    edges = NTuple{2,Int32}[]; edge_part = Int32[]; feature = NTuple{2,Int32}[]; feature_part = Int32[]
+    edges = NTuple{2,Int32}[]; edge_part = Int32[]; feature = NTuple{2,Int32}[]; feature_part = Int32[]; feature_from = Int32[]
+    line_from === nothing || length(line_from) == nelements(model) || throw(ArgumentError("line_from needs one value per element ($(nelements(model)))"))
+    e0 = cumsum([0; [length(p.conn) for p in model.parts]])
+    from(ip, e) = line_from === nothing ? 1 : (q = line_from[e0[ip] + e]; q <= 0 ? nf + 1 : searchsortedfirst(kp, q))
     for (key, els) in epair
         a, b = key; ip = els[1][1]
-        push!(edges, (a, b)); push!(edges, (a + npv, b + npv)); push!(edge_part, ip); push!(edge_part, ip)
+        push!(edges, (a, b)); push!(edge_part, ip)
+        solid || (push!(edges, (a + npv, b + npv)); push!(edge_part, ip))
         free = length(els) == 1
-        isfeat = free || (length(els) == 2 && dot(enorm[els[1][1]][els[1][2]], enorm[els[2][1]][els[2][2]]) < cosc)
+        isfeat = (free && !solid) || (length(els) == 2 && dot(enorm[els[1][1]][els[1][2]], enorm[els[2][1]][els[2][2]]) < cosc)
         isfeat || continue
-        push!(feature, (a, b)); push!(feature, (a + npv, b + npv)); push!(feature_part, ip); push!(feature_part, ip)
+        push!(feature, (a, b)); push!(feature_part, ip)
+        kf = maximum(from(i, e) for (i, e) in els); push!(feature_from, kf)
+        solid && continue
+        push!(feature, (a + npv, b + npv)); push!(feature_part, ip); push!(feature_from, kf)
         free || continue
         (nparts_of[pv_node[a]] > 1 && nparts_of[pv_node[b]] > 1) && continue     # junction with another part: not a free edge
         n0 = Int32(length(sv_pv))
@@ -392,10 +423,10 @@ function VizData(model::ShellModel, frames::AbstractVector{Frame}; fields, overl
         v = f.fields[key]
         if length(v) == ne
             fill!(acc, 0.0); fill!(ecnt, 0); g = 0
-            for (ip, p) in enumerate(model.parts), c in p.conn
+            for (ip, p) in enumerate(model.parts), e in eachindex(p.conn)
                 g += 1; isnan(v[g]) && continue
-                for i in c
-                    s = slot[(ip, Int(i))]; acc[s] += v[g]; ecnt[s] += 1
+                for s in eslot[ip][e]
+                    acc[s] += v[g]; ecnt[s] += 1
                 end
             end
             for s in 1:npv
@@ -422,6 +453,10 @@ function VizData(model::ShellModel, frames::AbstractVector{Frame}; fields, overl
     amax(ks...) = _nice(maximum(max(abs(rng[k][1]), abs(rng[k][2])) for k in ks; init = 0.0))
     fds = FieldDef[]
     for f in fields
+        if f.kind == :plain
+            isempty(f.categories) || haskey(stored, f.top) || throw(ArgumentError("field $(f.key): no frame data named $(f.top) for its categories"))
+            push!(fds, FieldDef(f.key, f.label, f.unit, f.kind, f.top, f.bot, 1.0, false, f.categories)); continue
+        end
         haskey(stored, f.top) && haskey(stored, f.bot) || throw(ArgumentError("field $(f.key): no frame data named $(f.top)/$(f.bot)"))
         mx = isfinite(f.max) ? f.max : (f.yield && !isempty(fyl)) ? Float64(maximum(fyl)) : amax(f.top, f.bot)
         push!(fds, FieldDef(f.key, f.label, f.unit, f.kind, f.top, f.bot, f.kind == :cat ? Float64(length(f.categories)) : mx, f.yield, f.categories))
@@ -449,7 +484,7 @@ function VizData(model::ShellModel, frames::AbstractVector{Frame}; fields, overl
     for m in modes
         size(m.disp, 2) == nn || throw(ArgumentError("mode \"$(m.label)\": $nn nodes expected"))
     end
-    return VizData(Float32.(model.x), pv_node, pv_part, pv_off, pv_fy, sv_pv, sv_side, faces, face_part, edges, edge_part, feature, feature_part,
+    return VizData(Float32.(model.x), pv_node, pv_part, pv_off, pv_fy, sv_pv, sv_side, faces, face_part, edges, edge_part, feature, feature_part, feature_from,
                    disp, stored, rng, fds, labels, [f.info for f in fr], kp, thin.(collect(Overlay, overlays)), thinc.(collect(Chart, charts)),
                    collect(Mode, modes), String.(collect(notes)), model.parts, model.up, (lo + hi) / 2, size_, default_scale)
 end

@@ -15,10 +15,10 @@ function draw_model!(ax, v::VizData, k::Int, fd::FieldDef; scale, cmax, palette 
                 diffuse = 0.55f0, interpolate = false, ssao)
     ed = linesegments!(ax, segment_points(pos, v.edges[_select(parts, v.edge_part)]); color = RGBAf(0.05, 0.05, 0.05, 0.38), linewidth = edge_width,
                        visible = edges, depth_shift = -1.0f-4)
-    ft = linesegments!(ax, segment_points(pos, v.feature[_select(parts, v.feature_part)]); color = RGBf(0.04, 0.04, 0.04), linewidth = feature_width,
+    ft = linesegments!(ax, segment_points(pos, v.feature[filter(i -> v.feature_from[i] <= k, _select(parts, v.feature_part))]); color = RGBf(0.04, 0.04, 0.04), linewidth = feature_width,
                        depth_shift = -3.0f-4)
     pos0 = surface_positions(v, 1, 0.0)
-    gh = linesegments!(ax, segment_points(pos0, v.feature); color = RGBAf(0.35, 0.35, 0.33, 0.6), linewidth = 0.8, visible = false)
+    gh = linesegments!(ax, segment_points(pos0, v.feature[v.feature_from .<= 1]); color = RGBAf(0.35, 0.35, 0.33, 0.6), linewidth = 0.8, visible = false)
     ovs = []
     for o in v.overlays
         pts = overlay_points(v, o, k, scale)
@@ -158,6 +158,8 @@ function render_image(path::AbstractString, v::VizData, frame::Int = nframes(v);
         Colorbar(fig[1, 2]; colormap = cgrad(sequential_bands(palette), NBANDS; categorical = true), limits = (0, 1),
                  label = "normalised translation", width = 22, ticklabelsize = 13, labelsize = 14, height = Relative(0.6), tellheight = false)
         info = _strip(v.modes[mode].info) * "    mode shape ×" * fmt(scale)
+    elseif fd.kind == :plain
+        info = v.labels[frame] * "    " * _strip(v.info[frame]) * "    deformation ×" * fmt(scale)
     elseif fd.kind == :cat
         n = length(fd.categories); sb = sequential_bands(palette)
         Colorbar(fig[1, 2]; colormap = cgrad([sb[category_band(i, n) + 1] for i in 1:n], n; categorical = true), limits = (0.5, n + 0.5),

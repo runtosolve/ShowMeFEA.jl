@@ -115,3 +115,24 @@ dt = joinpath(lt, "data"); mt = read(joinpath(dt, "manifest.json"), String)
 @test_throws ArgumentError export_large_viewer(joinpath(mktempdir(), "t1"), model, frames; tree = ModelTree(; bcs = [BCSet("x", [99], [1])]))
 @test_throws ArgumentError export_large_viewer(joinpath(mktempdir(), "t2"), model, frames; tree = ModelTree(; bcs = [BCSet("x", [1], [7])]))
 @test_throws ArgumentError export_large_viewer(joinpath(mktempdir(), "t3"), model, frames; tree = ModelTree(; connectors = [ConnectorSet("x", "b", [1], [2]; ids = [1, 2])]))
+
+@testset "solid bodies, plain colour, see-through" begin
+    # a closed box of 12 triangles: one-sided surface, no free-edge strips, the 12 box edges as feature lines
+    X = Float64[x for (a, b, c) in Iterators.product(0:1, 0:1, 0:1) for x in (a, b, c)]; X = permutedims(reshape(X, 3, 8))
+    q = [[1, 3, 4, 2], [5, 6, 8, 7], [1, 2, 6, 5], [3, 7, 8, 4], [1, 5, 7, 3], [2, 4, 8, 6]]
+    tri = [t for c in q for t in ([c[1], c[2], c[3]], [c[1], c[3], c[4]])]
+    m = ShellModel(X, [ShellPart("Block", tri; thickness = 1.0)]; up = :z)
+    fr = [Frame(fill(0.1k, 3, 8)) for k in 0:1]
+    v = VizData(m, fr; fields = [FieldDef(:plain, "Concrete"; kind = :plain)], solid = true, crease = 60)
+    @test length(v.faces) == 12 && length(v.sv_pv) == 24 && all(iszero, v.pv_off)
+    @test length(v.feature) == 12 && length(v.edges) == 18
+    @test all(==(ShowMeFEA.NAN_BAND), ShowMeFEA.surface_colors(v, 1, v.fields[1], 1.0))
+    p = export_viewer(joinpath(mktempdir(), "box.html"), v; edges = false, opacity = 0.4)
+    @test filesize(p) > 1000
+    # lines that appear with their elements: the top face (triangles 3, 4) from frame 2, the bottom face never
+    from = [0, 0, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1]
+    w = VizData(m, fr; fields = [FieldDef(:plain, "Concrete"; kind = :plain)], solid = true, crease = 60, line_from = from)
+    @test sort(w.feature_from) == [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]
+    @test_throws ArgumentError VizData(m, fr; fields = [FieldDef(:plain, "C"; kind = :plain)], line_from = [1])
+    @test_throws ArgumentError FieldDef(:a, "a"; kind = :nope)
+end
