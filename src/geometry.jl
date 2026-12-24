@@ -28,6 +28,17 @@ function surface_colors(v::VizData, k::Int, fd::FieldDef, cmax::Real; mode::Int 
         end
         return out
     end
+    if fd.kind == :plain
+        isempty(fd.categories) && return fill!(out, NAN_BAND)
+        n = length(fd.categories)
+        for i in eachindex(v.sv_pv)
+            q = v.stored[fd.top][v.sv_pv[i], k]
+            r = v.range[fd.top]
+            c = q == QNAN ? 1 : round(Int, r[1] + q / 65534 * (r[2] - r[1]))
+            out[i] = c <= 1 ? NAN_BAND : category_band(c - 1, n - 1) + 0.5f0
+        end
+        return out
+    end
     if fd.kind == :cat
         for i in eachindex(v.sv_pv)
             key = v.sv_side[i] > 0 ? fd.top : fd.bot

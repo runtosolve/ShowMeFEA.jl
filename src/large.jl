@@ -259,7 +259,7 @@ function export_large_viewer(dir::AbstractString, model::ShellModel, frames::Abs
     end
 
     # ---- fields
-    fds = isempty(fields) ? [FieldDef(k, String(k)) for k in sort!(collect(keys(frames[1].fields)))] : collect(FieldDef, fields)
+    fds = isempty(fields) ? [FieldDef(k, String(k)) for k in sort!(collect(keys(frames[1].fields)))] : filter(f -> f.kind != :plain, collect(FieldDef, fields))      # the page has its own "Plain"
     finfo = []
     for (i, fd) in enumerate(fds)
         lens = unique(length(f.fields[fd.top]) for f in frames if haskey(f.fields, fd.top))
