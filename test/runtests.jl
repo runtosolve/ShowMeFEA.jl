@@ -135,4 +135,11 @@ dt = joinpath(lt, "data"); mt = read(joinpath(dt, "manifest.json"), String)
     @test sort(w.feature_from) == [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]
     @test_throws ArgumentError VizData(m, fr; fields = [FieldDef(:plain, "C"; kind = :plain)], line_from = [1])
     @test_throws ArgumentError FieldDef(:a, "a"; kind = :nope)
+    # an embedded body drawn through the translucent block: a small inner box as a second part with through = true
+    Xi = 0.25 .+ 0.5 .* X; X2 = vcat(X, Xi); tri2 = [t .+ 8 for t in tri]
+    m2 = ShellModel(X2, [ShellPart("Block", tri; thickness = 1.0), ShellPart("Bar", tri2; thickness = 1.0, toggle = true, through = true)]; up = :z)
+    @test m2.parts[2].through && !m2.parts[1].through
+    v2 = VizData(m2, [Frame(zeros(3, 16))]; fields = [FieldDef(:plain, "Parts"; kind = :plain)], solid = true, crease = 60)
+    p2 = export_viewer(joinpath(mktempdir(), "box2.html"), v2; opacity = 0.4)
+    @test filesize(p2) > 1000
 end

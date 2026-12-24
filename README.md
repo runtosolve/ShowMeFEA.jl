@@ -83,7 +83,8 @@ computer only. The folder can be zipped and sent. It takes the same `ShellModel`
 `Overlay`s as `VizData`, and keeps every frame. The page has:
 * steps (slider, play), the contour fields, "Part colours" and "Plain", min/max limits;
 * the deformation scale, feature edges or all element edges, an opacity slider (see-through shells, to look at the
-  beams, fasteners and constraints behind them), shell thickness (plates of the element thickness, × a
+  beams, fasteners and constraints behind them, and at parts made with `through = true`, such as an anchor embedded
+  in a solid body), shell thickness (plates of the element thickness, × a
   factor), views and perspective/parallel projection, a global X/Y/Z triad, a section plane;
 * a part list with a filter, overlays (each can be drawn "on top", seen through the shells), a click on an element for
   its values, double-click to centre, the wheel zooms to the surface point under the cursor, and PNG export.

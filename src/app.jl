@@ -139,7 +139,7 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
             "seq" => tohex.(sequential_bands(palette)), "div" => tohex.(diverging_bands(palette)),
             "default_scale" => v.default_scale, "frame0" => frame - 1, "field0" => String(field), "size" => v.size, "center" => v.center,
             "steps" => has_steps ? step_range : Vector{Int}[], "up" => v.up == :y ? [0, 1, 0] : [0, 0, 1], "triad" => triad, "labels" => v.labels, "info" => v.info, "notes" => v.notes,
-            "parts" => [Dict("name" => p.name, "toggle" => p.toggle, "visible" => p.visible) for p in v.parts],
+            "parts" => [Dict("name" => p.name, "toggle" => p.toggle, "visible" => p.visible, "through" => p.through) for p in v.parts],
             "overlays" => [Dict("name" => o.name, "kind" => String(o.kind), "npts" => npoints(o), "nfo" => Base.size(o.offset, 3),
                                 "anchor" => Int32.(o.anchor .- 1), "off" => vec(o.offset), "toggle" => o.toggle, "visible" => o.visible,
                                 "requires" => o.requires - 1, "notes" => o.notes, "in_modes" => o.in_modes, "marker" => collect(o.marker)) for o in v.overlays],
@@ -350,9 +350,10 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
         }
 
         const ovPlots = $(_jsarray(p.overlays)), mkPlots = $(_jsarray(mk)), hlPlots = $(_jsarray(hls)), trPlots = $(_jsarray([t.plot for t in traces]));
-        Promise.all([$(p.mesh), $(p.edges), $(p.feature), $(p.ghost), ...ovPlots, ...mkPlots, $(hl3), ...hlPlots, ...trPlots]).then((plots) => {
+        Promise.all([$(p.mesh), $(p.edges), $(p.feature), $(p.ghost), ...ovPlots, ...mkPlots, $(hl3), ...hlPlots, ...trPlots, $(p.mesh2)]).then((plots) => {
             const po = (a) => a[0].plot_object || a[0];
-            const mesh = po(plots[0]), edges = po(plots[1]), feature = po(plots[2]), ghost = po(plots[3]);
+            const mesh = po(plots[0]), edges = po(plots[1]), feature = po(plots[2]), ghost = po(plots[3]), mesh2 = po(plots[plots.length - 1]);
+            const through = D.parts.map(p => !!p.through), hasThrough = through.some(x => x);
             const ovs = ovPlots.map((_, i) => po(plots[4 + i])), mks = mkPlots.map((_, i) => po(plots[4 + ovPlots.length + i]));
             const setbuf = (plot, names, arr) => {
                 const g = plot.mesh.geometry, key = names.find(n => (n in g.attributes) || (g.interleaved_attributes && n in g.interleaved_attributes));
@@ -562,6 +563,7 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
                 }
                 pre.geometry = M.geometry; pre.visible = a < 1 && M.visible;
                 ovs.forEach((o, i) => { if (D.overlays[i].kind === 'triangles') o.mesh.renderOrder = a < 1 ? -3 : 0; });
+                mesh2.mesh.renderOrder = a < 1 ? -3 : 0;                         // embedded bodies: drawn with the overlays, before the depth pass
                 pre.renderOrder = -2; M.renderOrder = a < 1 ? -1 : 0;
                 mat.blending = a < 1 ? 5 : 1;                                    // THREE.CustomBlending / NormalBlending
                 mat.blendSrc = 213; mat.blendDst = 214; mat.blendAlpha = a;      // ConstantAlphaFactor, OneMinusConstantAlphaFactor
@@ -578,8 +580,13 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
                 setbuf(mesh, ['positions_transformed_f32c', 'position'], pos);
                 setbuf(mesh, ['normals', 'normal'], nor);
                 setbuf(mesh, ['vertex_color', 'color'], col);
+                if (hasThrough) { setbuf(mesh2, ['positions_transformed_f32c', 'position'], pos); setbuf(mesh2, ['normals', 'normal'], nor); setbuf(mesh2, ['vertex_color', 'color'], col); }
                 const visKey = vis.join(',');
-                if (lastVis !== visKey) { mesh.update([['faces', pick(D.faces, D.face_part, vis, 3)]]); lastVis = visKey; }
+                if (lastVis !== visKey) {
+                    mesh.update([['faces', pick(D.faces, D.face_part, vis.map((x, i) => x && !through[i]), 3)]]);
+                    if (hasThrough) mesh2.update([['faces', pick(D.faces, D.face_part, vis.map((x, i) => x && through[i]), 3)], ['visible', vis.some((x, i) => x && through[i])]]);
+                    lastVis = visKey;
+                }
                 edges.update([['positions_transformed_f32c', segments(pick(D.edges, D.edge_part, vis, 2))], ['visible', el.ed.checked]]);
                 feature.update([['positions_transformed_f32c', segments(featureAt(vis, m ? 0 : k))]]);
                 ghost.update([['visible', el.gh.checked]]);

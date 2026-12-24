@@ -1,7 +1,7 @@
 # ---- model description ---------------------------------------------------------------------
 
 """
-    ShellPart(name, conn; thickness, fy = Inf, normals = nothing, toggle = false, visible = true)
+    ShellPart(name, conn; thickness, fy = Inf, normals = nothing, toggle = false, visible = true, through = false)
 
 A group of shell elements (triangles or quadrilaterals) drawn with one checkbox and one yield stress.
 
@@ -10,6 +10,8 @@ A group of shell elements (triangles or quadrilaterals) drawn with one checkbox 
   * `fy`: yield stress; with `FieldDef(...; yield = true)` values at or above it are drawn gray. `Inf` disables it.
   * `normals`: optional unit normal per element (the `+normal` side is the "top" surface). Computed from the element
     geometry (right-hand rule of the node order) when not given.
+  * `through`: an embedded body (an anchor, a bar) that stays fully drawn when the opacity slider makes the other
+    parts translucent, so it shows through them.
   * `toggle`: give the part a visibility checkbox on the page.
 """
 struct ShellPart
@@ -20,15 +22,16 @@ struct ShellPart
     normals::Union{Nothing,Vector{NTuple{3,Float64}}}
     toggle::Bool
     visible::Bool
+    through::Bool
 end
-function ShellPart(name::AbstractString, conn; thickness, fy::Real = Inf, normals = nothing, toggle::Bool = false, visible::Bool = true)
+function ShellPart(name::AbstractString, conn; thickness, fy::Real = Inf, normals = nothing, toggle::Bool = false, visible::Bool = true, through::Bool = false)
     cv = [Int32.(collect(c)) for c in conn]
     all(c -> length(c) in (3, 4), cv) || throw(ArgumentError("elements must have 3 or 4 nodes"))
     tv = thickness isa Real ? fill(Float64(thickness), length(cv)) : Float64.(collect(thickness))
     length(tv) == length(cv) || throw(ArgumentError("one thickness per element expected ($(length(cv)) elements, $(length(tv)) thicknesses)"))
     nv = normals === nothing ? nothing : [NTuple{3,Float64}(Tuple(Float64.(collect(n)))) for n in normals]
     nv === nothing || length(nv) == length(cv) || throw(ArgumentError("one normal per element expected"))
-    return ShellPart(String(name), cv, tv, Float64(fy), nv, toggle, visible)
+    return ShellPart(String(name), cv, tv, Float64(fy), nv, toggle, visible, through)
 end
 
 """

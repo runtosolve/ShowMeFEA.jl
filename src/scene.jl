@@ -9,10 +9,14 @@ Draw frame `k` (or buckling `mode`) into the 3D scene `ax`; returns the plots (`
 function draw_model!(ax, v::VizData, k::Int, fd::FieldDef; scale, cmax, palette = :abaqus, edges = true,
                      parts::AbstractVector{Bool} = [p.visible for p in v.parts], edge_width = 0.6, feature_width = 1.6, ssao = false, mode::Int = 0)
     pos = surface_positions(v, k, scale; mode)
-    faces = [GLTriangleFace(f...) for f in v.faces[_select(parts, v.face_part)]]
-    msh = mesh!(ax, pos, faces; color = surface_colors(v, k, fd, cmax; mode), colormap = band_colormap(palette), colorrange = (0, 2NBANDS + 2),
-                nan_color = RGBf(0.80, 0.80, 0.78), shading = true, backlight = 1.0f0, specular = 0.12f0, shininess = 24.0f0,
-                diffuse = 0.55f0, interpolate = false, ssao)
+    through = [p.through for p in v.parts]
+    faces = [GLTriangleFace(f...) for f in v.faces[_select(parts .& .!through, v.face_part)]]
+    faces2 = [GLTriangleFace(f...) for f in v.faces[_select(parts .& through, v.face_part)]]   # embedded bodies: their own mesh, drawn through translucent parts
+    cols = surface_colors(v, k, fd, cmax; mode)
+    mkw = (; colormap = band_colormap(palette), colorrange = (0, 2NBANDS + 2), nan_color = RGBf(0.80, 0.80, 0.78), shading = true,
+           backlight = 1.0f0, specular = 0.12f0, shininess = 24.0f0, diffuse = 0.55f0, interpolate = false, ssao)
+    msh = mesh!(ax, pos, isempty(faces) ? [GLTriangleFace(1, 1, 1)] : faces; color = cols, mkw...)
+    msh2 = mesh!(ax, pos, isempty(faces2) ? [GLTriangleFace(1, 1, 1)] : faces2; color = cols, visible = !isempty(faces2), mkw...)
     ed = linesegments!(ax, segment_points(pos, v.edges[_select(parts, v.edge_part)]); color = RGBAf(0.05, 0.05, 0.05, 0.38), linewidth = edge_width,
                        visible = edges, depth_shift = -1.0f-4)
     ft = linesegments!(ax, segment_points(pos, v.feature[filter(i -> v.feature_from[i] <= k, _select(parts, v.feature_part))]); color = RGBf(0.04, 0.04, 0.04), linewidth = feature_width,
@@ -35,7 +39,7 @@ function draw_model!(ax, v::VizData, k::Int, fd::FieldDef; scale, cmax, palette 
                                     markersize = Vec3f(R, R, H), rotation = v.up == :y ? Vec3f(0, 1, 0) : Vec3f(0, 0, 1), color = col, shading = true, specular = 0.3f0, ssao, visible = vis))
         end
     end
-    return (; mesh = msh, edges = ed, feature = ft, ghost = gh, overlays = ovs)
+    return (; mesh = msh, mesh2 = msh2, edges = ed, feature = ft, ghost = gh, overlays = ovs)
 end
 
 "view direction (camera minus target, unit) and up vector for the model's vertical axis"
