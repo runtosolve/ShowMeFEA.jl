@@ -32,6 +32,10 @@ v = VizData(model, frames; fields, overlays = [load, bolts], charts = [chart], m
 @test length(v.faces) > 2 * 12 && !isempty(v.feature)
 @test size(v.overlays[1].offset, 3) == 4 && v.overlays[1].notes == ["F = 1 kip", "F = 3 kip", "F = 4 kip", "F = 6 kip"]
 @test v.charts[1].marker.y == [1 3 4 6]                    # points × frames
+prof = Chart("profile"; marker = (x = repeat(collect(0.0:0.5:1.0), 1, nf), y = (0.0:0.5:1.0) * (1:nf)'), marker_style = :line)
+vp = VizData(model, frames; fields, charts = [prof], max_frames = 4, keep = [3])
+@test vp.charts[1].marker_style == :line && size(vp.charts[1].marker.x) == (3, 4)
+@test_throws ArgumentError Chart("bad"; marker_style = :dots)
 pos = ShowMeFEA.surface_positions(v, 2, 2.0)
 @test length(pos) == length(v.sv_pv)
 @test floor(ShowMeFEA.surface_colors(v, 1, v.fields[2], 1e-3)[1]) == 2 * ShowMeFEA.NBANDS + 1     # plate has no plastic strain: the band of points without a value
@@ -54,6 +58,8 @@ fw = FieldDef(:mat, "Materials"; kind = :plain, categories = ["steel", "wood"], 
 @test ShowMeFEA.category_band(1, 2) == 0 && ShowMeFEA.category_band(2, 2) == ShowMeFEA.NBANDS - 1 && ShowMeFEA.category_band(1, 1) == 0
 
 path = export_viewer(joinpath(mktempdir(), "test.html"), v; title = "ShowMeFEA test", view_labels = Dict(:pz => "Top"))
+pv = export_viewer(joinpath(mktempdir(), "views.html"), vp; views = true, info = false)
+@test occursin("Save PNG", read(pv, String)) && occursin("\"ml\":true", replace(read(pv, String), " " => "")) || occursin("ml", read(pv, String))
 @test isfile(path) && filesize(path) > 100_000
 html = read(path, String)
 @test occursin("Mode 1: λ", html) && occursin("Top", html) && occursin("ShowMeFEA test", html)

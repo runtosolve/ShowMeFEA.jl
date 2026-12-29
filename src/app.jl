@@ -56,7 +56,9 @@ end
 
 The viewer as a Bonito application (see [`serve_viewer`](@ref), [`export_viewer`](@ref)). `palette` is `:abaqus`
 (spectrum), `:viridis` or `:blue`; signed fields use a blue–orange diverging scale except with `:abaqus`.
-`view_labels` renames the preset view buttons, e.g. `Dict(:px => "Lips +x", :mz => "End z = 0")`.
+`view_labels` renames the preset view buttons, e.g. `Dict(:px => "Lips +x", :mz => "End z = 0")`. `views = true` adds a
+second toolbar with the preset views, zoom, orbit and tilt buttons, the projection switch and Save PNG (by default only
+Reset and Box zoom are offered). `info = false` hides the line under the figure (frame info and deformation scale).
 
 The page accepts an initial state in the URL hash: `#frame=12&field=peeq&scale=5&cmax=0.02&edges=0`, `#model=m1`
 (buckling mode 1), `#part2=0` / `#ov1=0` (hide part 2 / overlay 1), `#view=mz` (preset: iso, px, mx, py, my, pz, mz)
@@ -73,7 +75,8 @@ model; its letters are screen text, so they always face the reader. Axes pointin
 """
 function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle::AbstractString = "", palette::Symbol = :abaqus,
                     size = (1420, 820), frame::Int = nframes(v), field::Symbol = v.fields[1].key, model_label::AbstractString = "Analysis (steps)",
-                    view_labels = Dict{Symbol,String}(), triad::Bool = true, edges::Bool = true, opacity::Real = 1.0)
+                    view_labels = Dict{Symbol,String}(), triad::Bool = true, edges::Bool = true, opacity::Real = 1.0,
+                    views::Bool = false, info::Bool = true)
     vl = merge(DEFAULT_VIEW_LABELS, Dict{Symbol,String}(Symbol(k) => String(s) for (k, s) in view_labels))
     return App(; title) do session
         WGLMakie.activate!()
@@ -144,7 +147,8 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
             "overlays" => [Dict("name" => o.name, "kind" => String(o.kind), "npts" => npoints(o), "nfo" => Base.size(o.offset, 3),
                                 "anchor" => Int32.(o.anchor .- 1), "off" => vec(o.offset), "toggle" => o.toggle, "visible" => o.visible,
                                 "requires" => o.requires - 1, "notes" => o.notes, "in_modes" => o.in_modes, "marker" => collect(o.marker)) for o in v.overlays],
-            "charts" => [Dict("np" => c.marker === nothing ? 0 : Base.size(c.marker.x, 1), "xs" => c.marker === nothing ? Float64[] : vec(c.marker.x), "ys" => c.marker === nothing ? Float64[] : vec(c.marker.y)) for c in v.charts],
+            "charts" => [Dict("np" => c.marker === nothing ? 0 : Base.size(c.marker.x, 1), "xs" => c.marker === nothing ? Float64[] : vec(c.marker.x), "ys" => c.marker === nothing ? Float64[] : vec(c.marker.y),
+                              "ml" => c.marker_style == :line) for c in v.charts],
             "mk_chart" => mk_chart, "traces" => [Dict("x" => Float32.(t.curve.x), "y" => Float32.(t.curve.y), "stamp" => Int32.(t.curve.stamp .- 1)) for t in traces], "picks" => [pickdata(i, c) for (i, c) in enumerate(v.charts)],
             "nmodes" => length(v.modes), "modes" => [Dict("label" => m.label, "info" => m.info) for m in v.modes],
             "mode_disp" => (isempty(v.modes) ? Float32[] : reduce(vcat, [vec(m.disp) for m in v.modes])),
@@ -168,7 +172,7 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
         tcb(lbl, checked, cls, i) = (c = DOM.input(; type = "checkbox", class = cls, value = string(i), (checked ? (; checked = true) : (;))...); (c, DOM.label(c, lbl)))
         part_cb = [p.toggle ? tcb(p.name, p.visible, "smf-part", i) : (nothing, nothing) for (i, p) in enumerate(v.parts)]
         ov_cb = [o.toggle ? tcb(o.name, o.visible, "smf-ov", i) : (nothing, nothing) for (i, o) in enumerate(v.overlays)]
-        legend = DOM.div(; class = "legend"); info = DOM.div(; class = "info")
+        legend = DOM.div(; class = "legend"); info_el = DOM.div(; class = "info", style = info ? "" : "display:none")
         vb(lbl, ttl = "") = DOM.button(lbl; title = ttl)
         b_reset = vb("Reset", "default view, fitted to the model"); b_fit = vb("Fit", "fit the model, keeping the view direction")
         b_iso = vb("Iso"); b_px = vb(vl[:px]); b_mx = vb(vl[:mx]); b_py = vb(vl[:py]); b_my = vb(vl[:my]); b_pz = vb(vl[:pz]); b_mz = vb(vl[:mz])
@@ -183,7 +187,7 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
         (() => {
         const D = $(data);
         const el = {sel: $(sel), model: $(model), slider: $(slider), stepsel: $(stepsel), play: $(play), speed: $(speed), steplab: $(steplab), scale: $(scale), cmax: $(cmax), auto: $(auto),
-                    opac: $(opac), ed: $(c_ed), gh: $(c_gh), trace: $(c_tr), legend: $(legend), info: $(info),
+                    opac: $(opac), ed: $(c_ed), gh: $(c_gh), trace: $(c_tr), legend: $(legend), info: $(info_el),
                     reset: $(b_reset), fit: $(b_fit), iso: $(b_iso), px: $(b_px), mx: $(b_mx), py: $(b_py), my: $(b_my), pz: $(b_pz), mz: $(b_mz),
                     box: $(b_box), zi: $(b_zi), zo: $(b_zo), rl: $(b_rl), rr: $(b_rr), up: $(b_up), dn: $(b_dn), pp: $(c_pp), png: $(b_png)};
         const root = el.legend.closest('.smf') || document;
@@ -612,6 +616,13 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
                         hl2[c].update([['visible', here]]); });
                 } catch (err) { console.warn('ShowMeFEA: pick highlight', err); }
                 mks.forEach((mk, i) => { const c = D.charts[D.mk_chart[i]];
+                    if (c.ml) {                      // marker drawn as a line: segments between consecutive points of the frame
+                        const ns = Math.max(c.np - 1, 1), pp = new Float32Array(4 * ns);
+                        for (let j = 0; j < ns; j++) { const a = k * c.np + j, b = c.np > 1 ? a + 1 : a;
+                            pp[4*j] = c.xs[a]; pp[4*j + 1] = c.ys[a]; pp[4*j + 2] = c.xs[b]; pp[4*j + 3] = c.ys[b]; }
+                        try { mk.update([['positions_transformed_f32c', pp]]); } catch (err) { console.warn('ShowMeFEA: marker line', err); }
+                        mk.update([['visible', !m]]); return;
+                    }
                     const pp = new Float32Array(2 * c.np); for (let j = 0; j < c.np; j++) { pp[2*j] = c.xs[k * c.np + j]; pp[2*j + 1] = c.ys[k * c.np + j]; }
                     setbuf(mk, ['wgl_positions', 'positions_transformed_f32c'], pp); mk.update([['visible', !m]]); });
                 legend(f, cmax, ext, k, m, vis);
@@ -760,10 +771,14 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
         return DOM.div(DOM.style(CSS),
             DOM.h1(title), DOM.div(subtitle; class = "sub"),
             DOM.div(bar1...; class = "bar"),
-            # only Reset and Box zoom are offered (in the first bar); the other view controls stay in the page, hidden, for the script that wires them
-            DOM.div(hint,
-                    DOM.div(b_fit, b_iso, b_px, b_mx, b_py, b_my, b_mz, b_pz, b_zi, b_zo, b_rl, b_rr, b_up, b_dn, l_pp, b_png; style = "display:none"); class = "bar view", style = "display:none"),
-            DOM.div(DOM.div(legend; class = "left"), DOM.div(fig, info; class = "right"); class = "wrap"); class = "smf")
+            # `views = true`: a second bar with the preset views, zoom, orbit and tilt buttons, projection and Save PNG; otherwise only
+            # Reset and Box zoom are offered (in the first bar) and the other view controls stay in the page, hidden, for the script that wires them
+            views ? DOM.div(DOM.div(DOM.span("View"), b_fit, b_iso, b_px, b_mx, b_py, b_my, b_mz, b_pz; class = "grp"),
+                            DOM.div(DOM.span("Zoom"), b_zi, b_zo; class = "grp"),
+                            DOM.div(DOM.span("Orbit"), b_rl, b_rr, b_up, b_dn; class = "grp"), l_pp, b_png, DOM.div(hint; style = "display:none"); class = "bar view") :
+                    DOM.div(hint,
+                            DOM.div(b_fit, b_iso, b_px, b_mx, b_py, b_my, b_mz, b_pz, b_zi, b_zo, b_rl, b_rr, b_up, b_dn, l_pp, b_png; style = "display:none"); class = "bar view", style = "display:none"),
+            DOM.div(DOM.div(legend; class = "left"), DOM.div(fig, info_el; class = "right"); class = "wrap"); class = "smf")
     end
 end
 

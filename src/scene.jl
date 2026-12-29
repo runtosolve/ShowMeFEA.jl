@@ -117,8 +117,14 @@ function charts!(gl, v::VizData, k::Int; axes = nothing, highlights = nothing, t
             push!(markers, nothing)
         else
             np = size(c.marker.x, 1)
-            push!(markers, scatter!(ax, [Point2f(c.marker.x[i, k], c.marker.y[i, k]) for i in 1:np]; color = np == 1 ? SERIES : RGBf(0.05, 0.05, 0.05),
-                                    strokecolor = :white, strokewidth = np == 1 ? 2 : 0.8, markersize = np == 1 ? 13 : 6.5))
+            if c.marker_style == :line           # the frame's marker points joined in order: a curve that changes with the frame
+                seg = [Point2f(c.marker.x[i + (j > 1), k], c.marker.y[i + (j > 1), k]) for i in 1:max(np - 1, 1) for j in 1:2]
+                np == 1 && (seg = [Point2f(NaN), Point2f(NaN)])
+                push!(markers, linesegments!(ax, seg; color = SERIES, linewidth = 2.2))
+            else
+                push!(markers, scatter!(ax, [Point2f(c.marker.x[i, k], c.marker.y[i, k]) for i in 1:np]; color = np == 1 ? SERIES : RGBf(0.05, 0.05, 0.05),
+                                        strokecolor = :white, strokewidth = np == 1 ? 2 : 0.8, markersize = np == 1 ? 13 : 6.5))
+            end
         end
         for t in c.texts
             text!(ax, t.x, t.y; text = t.text, fontsize = t.size, align = t.align, color = ink)

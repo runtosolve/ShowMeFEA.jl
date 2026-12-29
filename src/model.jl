@@ -209,7 +209,8 @@ function arc_points(center, r, e1, e2, φ0, φ1; n::Int = 18, head::Bool = true,
 end
 
 """
-    Chart(title; xlabel = "", ylabel = "", curves = [], hlines = [], vlines = [], marker = nothing, legend = :rb, limits = nothing)
+    Chart(title; xlabel = "", ylabel = "", curves = [], hlines = [], vlines = [], marker = nothing, legend = :rb, limits = nothing,
+          marker_style = :points)
 
 A 2D chart next to the model: `curves` from [`curve`](@ref), reference lines from [`hline`](@ref)/[`vline`](@ref),
 and `marker = (x = ..., y = ...)` the point of the current frame (one value per frame of the analysis; matrices
@@ -237,13 +238,15 @@ struct Chart
     texts::Vector{NamedTuple}        # annotations (x, y, text, size, align)
     picks::Vector{NamedTuple}        # clickable regions (x0, x1, y0, y1, node, label, axis, xlabel, ylabel)
     height::Float64                  # height of the chart relative to the others in the column
+    marker_style::Symbol             # :points (dots at the current frame) or :line (the marker points of the frame joined, in order)
 end
 Chart(title::AbstractString; xlabel = "", ylabel = "", curves = [], hlines = [], vlines = [], marker = nothing, legend::Symbol = :rb,
-      limits = nothing, axes::Bool = true, texts = [], picks = [], height::Real = 1) =
+      limits = nothing, axes::Bool = true, texts = [], picks = [], height::Real = 1, marker_style::Symbol = :points) =
+    (marker_style in (:points, :line) || throw(ArgumentError("marker_style: :points or :line"));
     Chart(String(title), String(xlabel), String(ylabel), collect(NamedTuple, curves), collect(NamedTuple, hlines), collect(NamedTuple, vlines),
           marker === nothing ? nothing : (x = _marker_matrix(marker.x), y = _marker_matrix(marker.y)), legend,
           limits === nothing ? nothing : NTuple{4,Float64}(Float64.(Tuple(limits))), axes, collect(NamedTuple, texts),
-          NamedTuple[_pick(p) for p in picks], Float64(height))
+          NamedTuple[_pick(p) for p in picks], Float64(height), marker_style))
 # a pick region from (x0, x1, y0, y1, node, label[, (xmin, xmax, ymin, ymax, xlabel, ylabel)]); the optional last entry gives the
 # values the region spans and its axis names, shown when the region is enlarged on hover
 _pick(p::NamedTuple) = p
@@ -499,8 +502,8 @@ function VizData(model::ShellModel, frames::AbstractVector{Frame}; fields, overl
     end
     # a curve's stamps become indices of the kept frames (the first kept frame at or after the frame of the point)
     restamp(cv) = (haskey(cv, :stamp) && cv.stamp !== nothing) ? merge(cv, (; stamp = [min(searchsortedfirst(kp, t), length(kp)) for t in cv.stamp])) : cv
-    thinc(c::Chart) = c.marker === nothing ? Chart(c.title, c.xlabel, c.ylabel, NamedTuple[restamp(cv) for cv in c.curves], c.hlines, c.vlines, nothing, c.legend, c.limits, c.axes, c.texts, c.picks, c.height) :
-        (size(c.marker.x, 2) == nf_all && size(c.marker.y) == size(c.marker.x)) ? Chart(c.title, c.xlabel, c.ylabel, NamedTuple[restamp(cv) for cv in c.curves], c.hlines, c.vlines, (x = c.marker.x[:, kp], y = c.marker.y[:, kp]), c.legend, c.limits, c.axes, c.texts, c.picks, c.height) :
+    thinc(c::Chart) = c.marker === nothing ? Chart(c.title, c.xlabel, c.ylabel, NamedTuple[restamp(cv) for cv in c.curves], c.hlines, c.vlines, nothing, c.legend, c.limits, c.axes, c.texts, c.picks, c.height, c.marker_style) :
+        (size(c.marker.x, 2) == nf_all && size(c.marker.y) == size(c.marker.x)) ? Chart(c.title, c.xlabel, c.ylabel, NamedTuple[restamp(cv) for cv in c.curves], c.hlines, c.vlines, (x = c.marker.x[:, kp], y = c.marker.y[:, kp]), c.legend, c.limits, c.axes, c.texts, c.picks, c.height, c.marker_style) :
         throw(ArgumentError("chart \"$(c.title)\": marker needs one value per frame ($nf_all)"))
     for m in modes
         size(m.disp, 2) == nn || throw(ArgumentError("mode \"$(m.label)\": $nn nodes expected"))

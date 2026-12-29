@@ -49,10 +49,12 @@ load  = Overlay("Load", :segments, anchors, offsets; notes = per_step_html)   # 
 chart = Chart("Moment – rotation"; xlabel = "θ (rad)", ylabel = "M (kip-in)",
               curves = [curve(θ, M; label = "Model")], hlines = [hline(Mtest; label = "test")],
               marker = (x = θ, y = M))                                        # the current step's point
+# marker = (x = X, y = Y) with X, Y of size points × steps and marker_style = :line draws, at each step, the
+# points of that step joined in order: a curve that changes with the step (a stress profile, say)
 modes = [Mode("Mode 1: Mcr = 70.4 kip-in", φ1; info = "<b>Mcr</b> 70.4 kip-in")]
 
 v = VizData(model, frames; fields, overlays = [load], charts = [chart], modes, max_frames = 40, keep = [i_peak])
-export_viewer("model.html", v; title = "My model", view_labels = Dict(:pz => "Top"))
+export_viewer("model.html", v; title = "My model", view_labels = Dict(:pz => "Top"))   # views = true: view/zoom/orbit buttons; info = false: no line under the figure
 render_image("model_peak.png", v, 12; field = :vm, charts = true)
 serve_viewer(v; port = 8642)
 ```
