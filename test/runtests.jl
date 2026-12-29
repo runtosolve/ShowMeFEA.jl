@@ -45,6 +45,12 @@ pk = Chart("cells"; picks = [(0, 1, 0, 1, 3, "cell 1"), (1, 2, 0, 1, 7, "cell 2"
 fc = FieldDef(:part, "Part"; kind = :cat, categories = ["plate", "stiffener"])
 @test fc.kind == :cat && fc.categories == ["plate", "stiffener"]
 @test_throws ArgumentError FieldDef(:part, "Part"; kind = :cat)
+fw = FieldDef(:mat, "Materials"; kind = :plain, categories = ["steel", "wood"], colors = ["#8d949b", :burlywood])
+@test length(fw.colors) == 2 && fw.colors[1] ≈ ShowMeFEA.RGBf(0x8d / 255, 0x94 / 255, 0x9b / 255)
+@test_throws ArgumentError FieldDef(:mat, "Materials"; kind = :plain, categories = ["steel", "wood"], colors = ["#8d949b"])
+@test_throws ArgumentError FieldDef(:vm, "vm"; colors = [:red])
+@test ShowMeFEA.extra_colors([fc, fw]) == fw.colors && ShowMeFEA.color_offset([fc, fw], fw) == 2ShowMeFEA.NBANDS + 2 && ShowMeFEA.color_offset([fc, fw], fc) == -1
+@test length(ShowMeFEA.band_colormap(:abaqus, fw.colors).colors) == 2ShowMeFEA.NBANDS + 4
 @test ShowMeFEA.category_band(1, 2) == 0 && ShowMeFEA.category_band(2, 2) == ShowMeFEA.NBANDS - 1 && ShowMeFEA.category_band(1, 1) == 0
 
 path = export_viewer(joinpath(mktempdir(), "test.html"), v; title = "ShowMeFEA test", view_labels = Dict(:pz => "Top"))

@@ -13,7 +13,8 @@ function draw_model!(ax, v::VizData, k::Int, fd::FieldDef; scale, cmax, palette 
     faces = [GLTriangleFace(f...) for f in v.faces[_select(parts .& .!through, v.face_part)]]
     faces2 = [GLTriangleFace(f...) for f in v.faces[_select(parts .& through, v.face_part)]]   # embedded bodies: their own mesh, drawn through translucent parts
     cols = surface_colors(v, k, fd, cmax; mode)
-    mkw = (; colormap = band_colormap(palette), colorrange = (0, 2NBANDS + 2), nan_color = RGBf(0.80, 0.80, 0.78), shading = true,
+    extra = extra_colors(v.fields)     # custom category colors of the fields, after the standard bands
+    mkw = (; colormap = band_colormap(palette, extra), colorrange = (0, 2NBANDS + 2 + length(extra)), nan_color = RGBf(0.80, 0.80, 0.78), shading = true,
            backlight = 1.0f0, specular = 0.12f0, shininess = 24.0f0, diffuse = 0.55f0, interpolate = false, ssao)
     msh = mesh!(ax, pos, isempty(faces) ? [GLTriangleFace(1, 1, 1)] : faces; color = cols, mkw...)
     msh2 = mesh!(ax, pos, isempty(faces2) ? [GLTriangleFace(1, 1, 1)] : faces2; color = cols, visible = !isempty(faces2), mkw...)

@@ -27,7 +27,8 @@ diverging_bands(palette::Symbol) = palette == :abaqus ? sequential_bands(:abaqus
 "the categorical colormap of the mesh: sequential bands, the yield band, diverging bands"
 # the last band is the "no value" color: a NaN vertex color is not drawn with `nan_color` by GLMakie (it takes the
 # top of the color map), so missing values are mapped to this band instead
-band_colormap(palette) = cgrad(vcat(sequential_bands(palette), YIELD_GRAY, diverging_bands(palette), NAN_GRAY), 2NBANDS + 2; categorical = true)
+band_colormap(palette, extra::AbstractVector = RGBf[]) =
+    cgrad(vcat(sequential_bands(palette), YIELD_GRAY, diverging_bands(palette), NAN_GRAY, RGBf.(extra)), 2NBANDS + 2 + length(extra); categorical = true)
 
 tohex(c) = "#" * hex(RGB{Colors.N0f8}(clamp(c.r, 0, 1), clamp(c.g, 0, 1), clamp(c.b, 0, 1)))
 tohexa(c::RGBAf) = @sprintf("rgba(%d,%d,%d,%.3f)", round(Int, 255clamp(c.r, 0, 1)), round(Int, 255clamp(c.g, 0, 1)), round(Int, 255clamp(c.b, 0, 1)), clamp(c.alpha, 0, 1))

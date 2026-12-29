@@ -41,7 +41,8 @@ fields = [FieldDef(:vm, "von Mises stress"; unit = "ksi", top = :vm_top, bot = :
           FieldDef(:peeq, "Equivalent plastic strain"),
           FieldDef(:uz, "Vertical displacement"; unit = "in", kind = :div)]
 # kind = :cat is a categorical field: values are category numbers 1 … n, drawn one colour each with the names in the legend,
-# e.g. FieldDef(:part, "Part"; kind = :cat, categories = ["plate", "stiffener"])
+# e.g. FieldDef(:part, "Part"; kind = :cat, categories = ["plate", "stiffener"]) or, with your own colors,
+#      FieldDef(:mat, "Materials"; kind = :plain, categories = ["steel", "wood"], colors = ["#8d949b", "#dcb882"])
 
 # optional: overlays anchored to nodes (loads, bolts), charts, buckling modes, legend notes
 load  = Overlay("Load", :segments, anchors, offsets; notes = per_step_html)   # offsets 3 × npts (× nsteps)

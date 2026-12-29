@@ -135,7 +135,8 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
             "stored" => Dict(String(k) => vec(a) for (k, a) in v.stored),
             "range" => Dict(String(k) => [r[1], r[2]] for (k, r) in v.range),
             "fields" => [Dict("key" => String(f.key), "label" => f.label, "unit" => f.unit, "kind" => String(f.kind), "top" => String(f.top),
-                              "bot" => String(f.bot), "auto" => f.max, "yield" => f.yield, "cats" => f.categories) for f in v.fields],
+                              "bot" => String(f.bot), "auto" => f.max, "yield" => f.yield, "cats" => f.categories,
+                              "col0" => color_offset(v.fields, f), "cols" => tohex.(f.colors)) for f in v.fields],
             "seq" => tohex.(sequential_bands(palette)), "div" => tohex.(diverging_bands(palette)),
             "default_scale" => v.default_scale, "frame0" => frame - 1, "field0" => String(field), "size" => v.size, "center" => v.center,
             "steps" => has_steps ? step_range : Vector{Int}[], "up" => v.up == :y ? [0, 1, 0] : [0, 0, 1], "triad" => triad, "labels" => v.labels, "info" => v.info, "notes" => v.notes,
@@ -261,10 +262,12 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
             }
             if (f.kind === 'plain') {
                 if (!f.cats.length) { col.fill(2 * NB + 1.5); return [0, 0]; }
-                const top = D.stored[f.top], rt = D.range[f.top], o = k * D.npv, n = f.cats.length;
+                const top = D.stored[f.top], rt = D.range[f.top], o = k * D.npv, n = f.cats.length, cust = f.col0 >= 0;
                 for (let i = 0; i < nsv; i++) {
-                    const q = top[o + D.sv_pv[i]], c = q === 65535 ? 1 : Math.round(rt[0] + q / 65534 * (rt[1] - rt[0]));
-                    col[i] = c <= 1 ? 2 * NB + 1.5 : catBand(c - 1, n - 1) + 0.5;
+                    const q = top[o + D.sv_pv[i]];
+                    if (q === 65535) { col[i] = 2 * NB + 1.5; continue; }
+                    const c = Math.round(rt[0] + q / 65534 * (rt[1] - rt[0]));
+                    col[i] = cust ? f.col0 + Math.min(Math.max(c, 1), n) - 1 + 0.5 : c <= 1 ? 2 * NB + 1.5 : catBand(c - 1, n - 1) + 0.5;
                 }
                 return [0, 0];
             }
@@ -274,7 +277,7 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
                     const t = D.sv_side[i] > 0, q = (t ? top : bot)[o + D.sv_pv[i]];
                     if (q === 65535) { col[i] = 2 * NB + 1.5; continue; }
                     const r = t ? rt : rb, c = Math.round(r[0] + q / 65534 * (r[1] - r[0]));
-                    col[i] = catBand(c, n) + 0.5;
+                    col[i] = f.col0 >= 0 ? f.col0 + Math.min(Math.max(c, 1), n) - 1 + 0.5 : catBand(c, n) + 0.5;
                 }
                 return [1, n];
             }
@@ -323,13 +326,13 @@ function viewer_app(v::VizData; title::AbstractString = "Shell model", subtitle:
             if (m) cmax = 1;
             if (!m && f.kind === 'plain') {
                 let h = '<div class="ttl">' + f.label + '</div>';
-                f.cats.forEach((c, i) => { h += '<div class="row" style="margin-bottom:4px"><div class="sw" style="border-top-width:1px;background:' + (i === 0 ? D.gray : D.seq[catBand(i, f.cats.length - 1)]) + '"></div><div class="lab" style="transform:none">' + c + '</div></div>'; });
+                f.cats.forEach((c, i) => { h += '<div class="row" style="margin-bottom:4px"><div class="sw" style="border-top-width:1px;background:' + (f.col0 >= 0 ? f.cols[i] : i === 0 ? D.gray : D.seq[catBand(i, f.cats.length - 1)]) + '"></div><div class="lab" style="transform:none">' + c + '</div></div>'; });
                 D.overlays.forEach((ov, i) => { if (ov.notes.length && ovVisible(i, vis, m)) h += '<div class="hd">' + ov.name + '</div><div class="note" style="margin-top:4px">' + ov.notes[k] + '</div>'; });
                 el.legend.innerHTML = h; return;
             }
             if (!m && f.kind === 'cat') {
                 let h = '<div class="ttl">' + f.label + '</div>';
-                f.cats.forEach((c, i) => { h += '<div class="row" style="margin-bottom:4px"><div class="sw" style="border-top-width:1px;background:' + D.seq[catBand(i + 1, f.cats.length)] + '"></div><div class="lab" style="transform:none">' + c + '</div></div>'; });
+                f.cats.forEach((c, i) => { h += '<div class="row" style="margin-bottom:4px"><div class="sw" style="border-top-width:1px;background:' + (f.col0 >= 0 ? f.cols[i] : D.seq[catBand(i + 1, f.cats.length)]) + '"></div><div class="lab" style="transform:none">' + c + '</div></div>'; });
                 el.legend.innerHTML = h; return;
             }
             let h = '<div class="ttl">' + (m ? 'Translation (normalised, largest component = 1)' : f.label + (f.unit ? ' (' + f.unit + ')' : '')) + '</div>';

@@ -60,7 +60,7 @@ nnodes(m::ShellModel) = size(m.x, 1)
 nelements(m::ShellModel) = sum(length(p.conn) for p in m.parts)
 
 """
-    FieldDef(key, label; unit = "", kind = :seq, top = key, bot = top, max = NaN, yield = false, categories = String[])
+    FieldDef(key, label; unit = "", kind = :seq, top = key, bot = top, max = NaN, yield = false, categories = String[], colors = nothing)
 
 A contour field of the page. `top`/`bot` name the frame field arrays drawn on the `+normal` and `−normal` surfaces
 (the same array for both by default; e.g. `top = :vm_top, bot = :vm_bot` for the two surfaces of a shell). `kind` is
@@ -70,7 +70,8 @@ A contour field of the page. `top`/`bot` name the frame field arrays drawn on th
 in its own colour with the names in the legend (e.g. one colour per part).
 `kind = :plain` needs no frame data: the model is drawn in one gray (`FieldDef(:plain, "Concrete"; kind = :plain)`).
 With `categories` it also reads the frame data `top` as category numbers: category 1 is drawn in the gray, the
-others in the colors of the sequential palette (`FieldDef(:part, "Parts"; kind = :plain, categories = ["Concrete", "Steel"])`).
+others in the colors of the sequential palette (`FieldDef(:part, "Parts"; kind = :plain, categories = ["Concrete", "Steel"])`). `colors` (one per category, any Makie color) replaces the palette for a `:cat` or `:plain` field, for example wood
+and steel tones for a materials view.
 """
 struct FieldDef
     key::Symbol
@@ -82,12 +83,29 @@ struct FieldDef
     max::Float64
     yield::Bool
     categories::Vector{String}
+    colors::Vector{RGBf}
 end
 function FieldDef(key::Symbol, label::AbstractString; unit::AbstractString = "", kind::Symbol = :seq, top::Symbol = key, bot::Symbol = top,
-                  max::Real = NaN, yield::Bool = false, categories = String[])
+                  max::Real = NaN, yield::Bool = false, categories = String[], colors = nothing)
     kind in (:seq, :div, :cat, :plain) || throw(ArgumentError("kind must be :seq, :div, :cat or :plain"))
     kind == :cat && isempty(categories) && throw(ArgumentError("a :cat field needs its category names"))
-    return FieldDef(key, String(label), String(unit), kind, top, bot, Float64(max), yield, String.(collect(categories)))
+    cols = colors === nothing ? RGBf[] : RGBf[RGBf(to_color(c)) for c in colors]
+    isempty(cols) || kind in (:cat, :plain) || throw(ArgumentError("colors are for :cat and :plain fields"))
+    isempty(cols) || length(cols) == length(categories) || throw(ArgumentError("one color per category"))
+    return FieldDef(key, String(label), String(unit), kind, top, bot, Float64(max), yield, String.(collect(categories)), cols)
+end
+
+"the custom category colors of all fields, in field order: extra bands after the no-value band of `band_colormap`"
+extra_colors(fields) = reduce(vcat, [f.colors for f in fields]; init = RGBf[])
+"band coordinate of the first custom color of `fd` in `band_colormap(palette, extra_colors(fields))`, or -1 when it has none"
+function color_offset(fields, fd::FieldDef)
+    isempty(fd.colors) && return -1
+    off = 2NBANDS + 2
+    for f in fields
+        f.key == fd.key && return off
+        off += length(f.colors)
+    end
+    return -1
 end
 
 """
@@ -458,11 +476,11 @@ function VizData(model::ShellModel, frames::AbstractVector{Frame}; fields, overl
     for f in fields
         if f.kind == :plain
             isempty(f.categories) || haskey(stored, f.top) || throw(ArgumentError("field $(f.key): no frame data named $(f.top) for its categories"))
-            push!(fds, FieldDef(f.key, f.label, f.unit, f.kind, f.top, f.bot, 1.0, false, f.categories)); continue
+            push!(fds, FieldDef(f.key, f.label, f.unit, f.kind, f.top, f.bot, 1.0, false, f.categories, f.colors)); continue
         end
         haskey(stored, f.top) && haskey(stored, f.bot) || throw(ArgumentError("field $(f.key): no frame data named $(f.top)/$(f.bot)"))
         mx = isfinite(f.max) ? f.max : (f.yield && !isempty(fyl)) ? Float64(maximum(fyl)) : amax(f.top, f.bot)
-        push!(fds, FieldDef(f.key, f.label, f.unit, f.kind, f.top, f.bot, f.kind == :cat ? Float64(length(f.categories)) : mx, f.yield, f.categories))
+        push!(fds, FieldDef(f.key, f.label, f.unit, f.kind, f.top, f.bot, f.kind == :cat ? Float64(length(f.categories)) : mx, f.yield, f.categories, f.colors))
     end
     isempty(fds) && throw(ArgumentError("at least one field"))
 
