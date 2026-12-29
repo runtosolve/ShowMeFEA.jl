@@ -30,7 +30,7 @@ function draw_model!(ax, v::VizData, k::Int, fd::FieldDef; scale, cmax, palette 
         vis = o.visible && (o.requires == 0 || parts[o.requires]) && (mode == 0 || o.in_modes)
         col = length(o.color) == 1 ? o.color[1] : o.color
         if o.kind == :segments
-            push!(ovs, linesegments!(ax, pts; color = col, linewidth = o.linewidth, overdraw = true, visible = vis))
+            push!(ovs, linesegments!(ax, pts; color = col, linewidth = o.linewidth, overdraw = o.overdraw, visible = vis))
         elseif o.kind == :triangles
             push!(ovs, mesh!(ax, pts, [GLTriangleFace(3i - 2, 3i - 1, 3i) for i in 1:(length(pts) ÷ 3)]; color = o.color[1], shading = true,
                              backlight = 1.0f0, specular = 0.25f0, shininess = 24.0f0, ssao, visible = vis))

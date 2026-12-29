@@ -21,6 +21,7 @@ for k in 1:nf
 end
 load = Overlay("Load", :segments, fill(12, 10), off; requires = 2, notes = ["F = $k kip" for k in 1:nf])
 bolts = Overlay("Bolts", :markers, [1, 3, 7, 9], zeros(3, 4); color = :gray, marker = (0.15, 0.05))
+@test Overlay("Pins", :segments, [1, 2], zeros(3, 2); overdraw = false).overdraw == false && load.overdraw
 chart = Chart("Load – displacement"; xlabel = "w (in)", ylabel = "F (kip)", curves = [curve(0.01 .* (1:nf), 1:nf; label = "Model")],
               hlines = [hline(4.5; label = "test")], marker = (x = 0.01 .* (1:nf), y = collect(1.0:nf)))
 mode = Mode("Mode 1: λ = 2.5", [zeros(12)'; zeros(12)'; (x[:, 1] ./ 2)']; info = "<b>λ</b> 2.5")

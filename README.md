@@ -46,6 +46,7 @@ fields = [FieldDef(:vm, "von Mises stress"; unit = "ksi", top = :vm_top, bot = :
 
 # optional: overlays anchored to nodes (loads, bolts), charts, buckling modes, legend notes
 load  = Overlay("Load", :segments, anchors, offsets; notes = per_step_html)   # offsets 3 × npts (× nsteps)
+# segments are drawn over the model (overdraw = true); overdraw = false hides them behind it, for fasteners inside a body
 chart = Chart("Moment – rotation"; xlabel = "θ (rad)", ylabel = "M (kip-in)",
               curves = [curve(θ, M; label = "Model")], hlines = [hline(Mtest; label = "test")],
               marker = (x = θ, y = M))                                        # the current step's point

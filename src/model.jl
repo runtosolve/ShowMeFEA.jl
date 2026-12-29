@@ -152,9 +152,11 @@ struct Overlay
     requires::Int
     notes::Vector{String}
     in_modes::Bool
+    overdraw::Bool                   # segments drawn over everything (true, loads) or depth-tested like the model (false, fasteners inside it)
 end
 function Overlay(name::AbstractString, kind::Symbol, anchor, offset; color = RGBAf(0.75, 0.05, 0.55, 1), linewidth::Real = 3.0,
-                 marker = (0.3, 0.18), toggle::Bool = true, visible::Bool = true, requires::Int = 0, notes = String[], in_modes::Bool = false)
+                 marker = (0.3, 0.18), toggle::Bool = true, visible::Bool = true, requires::Int = 0, notes = String[], in_modes::Bool = false,
+                 overdraw::Bool = true)
     kind in (:segments, :markers, :triangles) || throw(ArgumentError("kind must be :segments, :markers or :triangles"))
     a = Int32.(collect(anchor)); np = length(a)
     off = ndims(offset) == 2 ? reshape(Float32.(offset), 3, np, 1) : Array{Float32,3}(Float32.(offset))
@@ -164,7 +166,7 @@ function Overlay(name::AbstractString, kind::Symbol, anchor, offset; color = RGB
     cols = color isa AbstractVector ? RGBAf.(to_color.(color)) : [RGBAf(to_color(color))]
     length(cols) in (1, np) || throw(ArgumentError("one color, or one per point"))
     return Overlay(String(name), kind, a, off, cols, Float64(linewidth), (Float64(marker[1]), Float64(marker[2])), toggle, visible, requires,
-                   String.(collect(notes)), in_modes)
+                   String.(collect(notes)), in_modes, overdraw)
 end
 npoints(o::Overlay) = length(o.anchor)
 
@@ -493,7 +495,7 @@ function VizData(model::ShellModel, frames::AbstractVector{Frame}; fields, overl
     default_scale = umax > 0 ? clamp(round(0.04 * size_ / umax; sigdigits = 1), 1.0, 500.0) : 1.0
     labels = [isempty(f.label) ? "Step $(kp[k] - 1)" : f.label for (k, f) in enumerate(fr)]
     thin(o::Overlay) = Overlay(o.name, o.kind, o.anchor, size(o.offset, 3) == 1 ? o.offset : o.offset[:, :, kp], o.color, o.linewidth, o.marker,
-                               o.toggle, o.visible, o.requires, isempty(o.notes) ? o.notes : o.notes[kp], o.in_modes)
+                               o.toggle, o.visible, o.requires, isempty(o.notes) ? o.notes : o.notes[kp], o.in_modes, o.overdraw)
     for o in overlays
         size(o.offset, 3) in (1, nf_all) || throw(ArgumentError("overlay $(o.name): offsets for 1 or $nf_all frames expected"))
         isempty(o.notes) || length(o.notes) == nf_all || throw(ArgumentError("overlay $(o.name): one note per frame expected"))
